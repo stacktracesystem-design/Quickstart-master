@@ -6,10 +6,11 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.util.Range;
 
 @TeleOp(name = "Everything+V5", group = "Linear Opmode")
-public class Eplus extends LinearOpMode {
+public class Eplus5 extends LinearOpMode {
 
     private final ElapsedTime runtime = new ElapsedTime();
 
