@@ -2,8 +2,11 @@ package org.firstinspires.ftc.teamcode;
 
 import static com.pedropathing.ivy.Scheduler.schedule;
 import static com.pedropathing.ivy.commands.Commands.*;
+import static com.pedropathing.ivy.groups.Groups.race;
 import static com.pedropathing.ivy.groups.Groups.sequential;
 import static com.pedropathing.ivy.pedro.PedroCommands.follow;
+
+import android.annotation.SuppressLint;
 
 import com.pedropathing.api.Paths;
 import com.pedropathing.api.PoseFactory;
@@ -12,6 +15,7 @@ import com.pedropathing.ivy.Command;
 import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
+import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -23,8 +27,10 @@ import com.qualcomm.robotcore.util.Range;
 
 import org.firstinspires.ftc.teamcode.pedro.Constants;
 
+import java.util.List;
+
 /**
- * PedroBlue + TeleOpV5 in one OpMode.
+ * Autonomous + TeleOp in one OpMode.
  *
  * Follows the BIOBUZZ match timing:
  *   AUTO        0:30  runs the BLUE "Flower" routine from PedroBlue. Hard-stopped at 30 s.
@@ -59,6 +65,8 @@ public class BlueFull extends LinearOpMode {
     private static final double LAUNCH_MS = 2500;  // feed window: time to launch 4 POLLEN
     private static final double SHOVEL_MS = 1500;  // time for the shovel to empty the FLOWER
     private static final double INTAKE_MS = 1000;  // extra time to finish intaking
+    private static final double SPINUP_TIMEOUT_MS = 1500;  // max wait for the flywheel before feeding anyway
+    private static final int AUTO_TELEMETRY_EVERY_N_LOOPS = 5;
 
     private static final String SHOOTER_NAME = "shooter";
     private static final String WINDMILL_NAME = "servo_3";
@@ -67,7 +75,7 @@ public class BlueFull extends LinearOpMode {
     private static final double SHOOTER_TARGET_TPS = 1200;   // TUNE: ticks/sec that scores from 30 in.
     private static final double SHOOTER_TOLERANCE_TPS = 60;  // feed only within this of target
     private static final double WINDMILL_FEED = 0.0;         // full speed (servo positions are 0.0-1.0)
-    private static final double WINDMILL_STOP = 0.5;         // centre = stopped for a continuous servo
+    private static final double WINDMILL_STOP = 0.5;         // center = stopped for a continuous servo
     private static final double INTAKE_POWER = 1.0;          // make negative if it spits balls out
 
     private final PoseFactory poseFactory = PoseFactory.degrees();
@@ -78,6 +86,7 @@ public class BlueFull extends LinearOpMode {
     private boolean feedRequested = false;
     private double lastWindmill = -1;
     private boolean autoDone = false;
+    private List<LynxModule> hubs;
 
     // ---- Poses (x, y, heading in degrees) ----
     private final Pose start = poseFactory.of(108, 136, 270);               // back bumper on the wall
@@ -149,30 +158,38 @@ public class BlueFull extends LinearOpMode {
 
     // ---- Launch procedure ----
     // 1. spinUp()         flywheel starts while the robot drives to the launch spot
-    // 2. startFeeding()   asks for POLLEN to be fed
+    // 2. startFeeding()   asks for POLLEN to be fed (only once the flywheel is at speed)
     // 3. updateLauncher() every loop: windmill turns only while the flywheel is at speed
-    // 4. stopLauncher()   windmill and flywheel off
+    // 4. stopFeeding()    windmill off, flywheel KEEPS spinning for the next launch
+    // 5. stopLauncher()   windmill and flywheel off (after the last launch)
 
     private void spinUp() {
         shooter.setVelocity(SHOOTER_TARGET_TPS);
     }
 
+    /** abs() so a reversed encoder still reads correctly; one-sided so an overshoot counts as ready. */
     private boolean shooterAtSpeed() {
-        return Math.abs(shooter.getVelocity() - SHOOTER_TARGET_TPS) <= SHOOTER_TOLERANCE_TPS;
+        return Math.abs(shooter.getVelocity()) >= SHOOTER_TARGET_TPS - SHOOTER_TOLERANCE_TPS;
     }
 
     private void startFeeding() {
         feedRequested = true;
     }
 
-    private void stopLauncher() {
+    private void stopFeeding() {
         feedRequested = false;
         setWindmill(WINDMILL_STOP);
+    }
+
+    private void stopLauncher() {
+        stopFeeding();
         shooter.setVelocity(0);
     }
 
+    // Feeding is only requested after the flywheel reached speed OR SPINUP_TIMEOUT_MS ran out,
+    // so the windmill is not gated on the encoder again here (a bad reading would block it).
     private void updateLauncher() {
-        setWindmill(feedRequested && shooterAtSpeed() ? WINDMILL_FEED : WINDMILL_STOP);
+        setWindmill(feedRequested ? WINDMILL_FEED : WINDMILL_STOP);
     }
 
     // ---- Intake ----
@@ -184,14 +201,24 @@ public class BlueFull extends LinearOpMode {
     private void shovelUp() { /* TODO: shovel back to stowed */ }
 
     // ---- Routine ----
-    private Command driveAndLaunch(Path path) {
+    /**
+     * Drives to a launch spot and launches. The LAUNCH_MS feed window only starts
+     * once the flywheel is at speed (or SPINUP_TIMEOUT_MS runs out), so no feed
+     * time is wasted waiting on the flywheel. The flywheel stays spinning between
+     * launches so the next launch needs no spin-up; it only stops after the last one.
+     */
+    private Command driveAndLaunch(Path path, boolean lastLaunch) {
         return sequential(
-                instant(this::spinUp),          // spin up while driving
+                instant(this::spinUp),          // no-op if it is already spinning
                 follow(follower, path),
                 instant(this::intakeOff),
+                race(waitUntil(this::shooterAtSpeed), waitMs(SPINUP_TIMEOUT_MS)),
                 instant(this::startFeeding),
                 waitMs(LAUNCH_MS),
-                instant(this::stopLauncher)
+                instant(() -> {
+                    if (lastLaunch) stopLauncher();
+                    else stopFeeding();
+                })
         );
     }
 
@@ -199,21 +226,21 @@ public class BlueFull extends LinearOpMode {
         return sequential(
                 follow(follower, approach),
                 instant(this::shovelDown),
+                instant(this::intakeOn),        // intake already running while the shovel works
                 waitMs(SHOVEL_MS),
-                instant(this::intakeOn),
                 follow(follower, creep),
                 waitMs(INTAKE_MS),
-                instant(this::shovelUp)
+                instant(this::shovelUp)         // intake stays on during the drive to the launch spot
         );
     }
 
     private Command autoRoutine() {
         return sequential(
-                driveAndLaunch(toFirstLaunch()),                    // preloads -> TIP 1
+                driveAndLaunch(toFirstLaunch(), false),             // preloads -> TIP 1
                 collectFlower(toWallFlower(), intakeWallFlower()),
-                driveAndLaunch(toSecondLaunch()),                   // 4 into the other CELL
+                driveAndLaunch(toSecondLaunch(), false),            // 4 into the other CELL
                 collectFlower(toSecondFlower(), intakeSecondFlower()),
-                driveAndLaunch(backToSecondLaunch()),               // 8 in that CELL -> TIP 2
+                driveAndLaunch(backToSecondLaunch(), true),         // 8 in that CELL -> TIP 2
                 follow(follower, parkPath()),
                 instant(() -> autoDone = true)                      // hand over to TeleOp
         );
@@ -223,6 +250,23 @@ public class BlueFull extends LinearOpMode {
     // TELEOP (from TeleOpV5)
     // =====================================================================
 
+    // ---- TeleOp tuning (same values as TeleOpV5) ----
+    private static final double SPEED_SCALE = 1.0;
+    private static final double SLOW_MODE_SCALE = 0.4;         // drive speed while slow mode is on (B toggles)
+    private static final double STICK_DEADBAND = 0.05;         // ignore stick/trigger noise
+    private static final double WRITE_EPSILON = 0.01;          // smaller power changes are not sent to the motor
+
+    private static final double SHOOTER_BOOST_SECONDS = 0.21;  // full power kick when the trigger is first pressed
+    private static final double SHOOTER_BOOST_POWER = 1.0;
+    private static final double SHOOTER_HOLD_MAX = 0.5;        // trigger past this = full SHOOTER_TARGET_TPS after the boost
+
+
+    private static final double SIDE_SERVO_OPEN = 1.0;
+    private static final double SIDE_SERVO_CLOSED = 0.0;
+    private static final double SIDE_SERVO_CENTER = 0.5;
+
+    private static final int TELEMETRY_EVERY_N_LOOPS = 10;
+
     private final ElapsedTime runtime = new ElapsedTime();
 
     private DcMotor leftFrontDrive = null;
@@ -230,16 +274,18 @@ public class BlueFull extends LinearOpMode {
     private DcMotor leftBackDrive = null;
     private DcMotor rightBackDrive = null;
 
-    private final ElapsedTime brakeTimer = new ElapsedTime();
-    private boolean wasTriggerPressed = false;
     private final ElapsedTime boostTimer = new ElapsedTime();
+    private boolean wasTriggerPressed = false;
+    private boolean slowMode = false;
+    private boolean wasBPressed = false;
+    private boolean windmillArmed = false;   // A must be released once after the transition before it feeds
 
     private Servo leftServo = null;
     private Servo rightServo = null;
 
-    private static final double SPEED_SCALE = 1.0;
-
     private double lastLF = 0, lastRF = 0, lastLB = 0, lastRB = 0;
+    private double lastIntake = 0, lastShooter = 0;   // lastShooter is a velocity (tps) when lastShooterVelocity
+    private boolean lastShooterVelocity = false;
     private double lastLServo = -1, lastRServo = -1;
 
     private int loopCounter = 0;
@@ -256,23 +302,27 @@ public class BlueFull extends LinearOpMode {
         rightFrontDrive.setDirection(DcMotor.Direction.FORWARD);
         rightBackDrive.setDirection(DcMotor.Direction.FORWARD);
 
-        // Stop whatever power the follower left on the wheels
-        leftFrontDrive.setPower(0);
-        rightFrontDrive.setPower(0);
-        leftBackDrive.setPower(0);
-        rightBackDrive.setPower(0);
+        // Stop whatever power the follower left on the wheels, and make sure the
+        // drive is open-loop no matter what mode auto left it in
+        for (DcMotor m : new DcMotor[]{leftFrontDrive, rightFrontDrive, leftBackDrive, rightBackDrive}) {
+            m.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+            m.setPower(0);
+        }
         lastLF = lastRF = lastLB = lastRB = 0;
 
-        // TeleOp drives the shooter open-loop. The intake keeps the same FORWARD
-        // direction as auto.
-        shooter.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+        // TeleOp keeps the shooter on velocity control (same as auto) so shots stay
+        // the same as the battery drains. The intake keeps the same FORWARD direction as auto.
+        shooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);  // stops fast on release instead of coasting
         shooter.setPower(0);
+        intake.setPower(0);
+        lastShooter = lastIntake = 0;
+        lastShooterVelocity = false;
 
         leftServo = hardwareMap.get(Servo.class, "servo_1");
         rightServo = hardwareMap.get(Servo.class, "servo_2");
 
         wasTriggerPressed = false;
-        brakeTimer.reset();
         boostTimer.reset();
         runtime.reset();
         warnedLate = false;
@@ -285,6 +335,7 @@ public class BlueFull extends LinearOpMode {
         follower.stop();        // stop path following and drive powers
         stopLauncher();
         intakeOff();
+        // Bulk caching stays on (MANUAL) for TeleOp; teleOpLoop() clears the cache every loop
     }
 
     /** Rumbles gamepad1 at 0:30 and 0:10 left in TeleOp. */
@@ -314,105 +365,161 @@ public class BlueFull extends LinearOpMode {
         setWindmill(WINDMILL_STOP);
     }
 
+    @SuppressLint("DefaultLocale")
     private static String clock(double seconds) {
         int s = (int) Math.ceil(Math.max(0, seconds));
         return String.format("%d:%02d", s / 60, s % 60);
     }
 
+    /** One TeleOp loop: read gamepad1, update every mechanism, show telemetry. */
     private void teleOpLoop() {
         loopCounter++;
+        for (LynxModule hub : hubs) hub.clearBulkCache();   // fresh hub data, read only if needed
+        updateDrive();
+        updateIntake();
+        updateShooter();
+        updateServos();
+        if (loopCounter % TELEMETRY_EVERY_N_LOOPS == 0) {
+            updateTeleOpTelemetry();
+        }
+    }
 
-        double drive = -gamepad1.left_stick_y;
-        double strafe = gamepad1.left_stick_x;
-        double turn = gamepad1.right_stick_x;
+    // ---- Drive: robot-centric mecanum ----
+    /** Deadband, then square while keeping the sign: finer control at low speed, same top speed. */
+    private static double shapeStick(double v) {
+        if (Math.abs(v) < STICK_DEADBAND) return 0.0;
+        return v * Math.abs(v);
+    }
+
+    /**
+     * Writes a motor power only when it changed by more than WRITE_EPSILON (saves loop time).
+     * Stopping (0) and full power (+/-1) are always sent exactly.
+     */
+    private static double setPowerIfChanged(DcMotor motor, double power, double last) {
+        boolean exactTarget = power == 0.0 || Math.abs(power) >= 1.0;
+        if (Math.abs(power - last) > WRITE_EPSILON || (exactTarget && power != last)) {
+            motor.setPower(power);
+            return power;
+        }
+        return last;
+    }
+
+    private void updateDrive() {
+        double drive = shapeStick(-gamepad1.left_stick_y);
+        double strafe = shapeStick(gamepad1.left_stick_x);
+        double turn = shapeStick(gamepad1.right_stick_x);
 
         double lfPower = drive + strafe + turn;
         double rfPower = drive - strafe - turn;
         double lbPower = drive - strafe + turn;
         double rbPower = drive + strafe - turn;
 
-        double max = Math.max(Math.abs(lfPower), Math.abs(rfPower));
-        max = Math.max(max, Math.abs(lbPower));
-        max = Math.max(max, Math.abs(rbPower));
+        // Scale down together so no wheel is asked for more than 1.0; hold B for slow mode
+        double max = Math.max(Math.max(Math.abs(lfPower), Math.abs(rfPower)),
+                              Math.max(Math.abs(lbPower), Math.abs(rbPower)));
+        // B toggles slow mode on each press (not while held)
+        if (gamepad1.b && !wasBPressed) slowMode = !slowMode;
+        wasBPressed = gamepad1.b;
+        double scale = (max > 1.0 ? 1.0 / max : 1.0) * (slowMode ? SLOW_MODE_SCALE : SPEED_SCALE);
 
-        if (max > 1.0) {
-            lfPower /= max; rfPower /= max; lbPower /= max; rbPower /= max;
-        }
+        lastLF = setPowerIfChanged(leftFrontDrive, lfPower * scale, lastLF);
+        lastRF = setPowerIfChanged(rightFrontDrive, rfPower * scale, lastRF);
+        lastLB = setPowerIfChanged(leftBackDrive, lbPower * scale, lastLB);
+        lastRB = setPowerIfChanged(rightBackDrive, rbPower * scale, lastRB);
+    }
 
-        lfPower *= SPEED_SCALE; rfPower *= SPEED_SCALE; lbPower *= SPEED_SCALE; rbPower *= SPEED_SCALE;
+    // ---- Intake: left trigger, same direction as auto ----
+    private void updateIntake() {
+        double trigger = gamepad1.left_trigger > STICK_DEADBAND ? gamepad1.left_trigger : 0.0;
+        double intakePower = Range.clip(trigger * INTAKE_POWER, -1.0, 1.0);
+        lastIntake = setPowerIfChanged(intake, intakePower, lastIntake);
+    }
 
-        if (lfPower != lastLF) { leftFrontDrive.setPower(lfPower); lastLF = lfPower; }
-        if (rfPower != lastRF) { rightFrontDrive.setPower(rfPower); lastRF = rfPower; }
-        if (lbPower != lastLB) { leftBackDrive.setPower(lbPower); lastLB = lbPower; }
-        if (rbPower != lastRB) { rightBackDrive.setPower(rbPower); lastRB = rbPower; }
-
-        // Same direction as auto: positive power = intake forward
-        double intakePower = Range.clip(gamepad1.left_trigger * INTAKE_POWER, -1.0, 1.0);
-
-        double shooterPower;
-        double boostDuration = 0.21;
-        double boostPower = 1.0;
-
-        if (gamepad1.right_trigger > 0.0) {
+    // ---- Shooter: right trigger ----
+    // Press:   full-power boost for SHOOTER_BOOST_SECONDS, then holds a velocity
+    //          (trigger past SHOOTER_HOLD_MAX = full SHOOTER_TARGET_TPS).
+    // Release: stops right away (BRAKE mode, no coasting).
+    private void updateShooter() {
+        if (gamepad1.right_trigger > STICK_DEADBAND) {
             if (!wasTriggerPressed) {
                 boostTimer.reset();
                 wasTriggerPressed = true;
             }
-
-            if (boostTimer.seconds() < boostDuration) {
-                shooterPower = boostPower;
+            if (boostTimer.seconds() < SHOOTER_BOOST_SECONDS) {
+                setShooterPower(SHOOTER_BOOST_POWER);
             } else {
-                shooterPower = Range.clip(gamepad1.right_trigger, -0.5, 0.5);
+                double fraction = Range.clip(gamepad1.right_trigger, 0.0, SHOOTER_HOLD_MAX) / SHOOTER_HOLD_MAX;
+                setShooterVelocity(fraction * SHOOTER_TARGET_TPS);
             }
         } else {
-            if (wasTriggerPressed) {
-                brakeTimer.reset();
-                wasTriggerPressed = false;
-            }
-
-            if (brakeTimer.seconds() < 0.20) {
-                shooterPower = -1.0;
-            } else {
-                shooterPower = 0.0;
-            }
+            wasTriggerPressed = false;
+            setShooterPower(0.0);
         }
-        intake.setPower(intakePower);
-        shooter.setPower(shooterPower);
+    }
 
+    private void setShooterPower(double power) {
+        if (lastShooterVelocity || power != lastShooter) {
+            shooter.setPower(power);
+            lastShooter = power;
+            lastShooterVelocity = false;
+        }
+    }
+
+    private void setShooterVelocity(double tps) {
+        if (!lastShooterVelocity || Math.abs(tps - lastShooter) > 1.0) {
+            shooter.setVelocity(tps);
+            lastShooter = tps;
+            lastShooterVelocity = true;
+        }
+    }
+
+    // ---- Servos: bumpers move the side servos, A feeds the windmill ----
+    private void updateServos() {
         double targetLServo;
         double targetRServo;
 
         if (gamepad1.right_bumper) {
-            targetRServo = 0.0;
-            targetLServo = 1.0;
+            targetLServo = SIDE_SERVO_OPEN;
+            targetRServo = SIDE_SERVO_CLOSED;
         } else if (gamepad1.left_bumper) {
-            targetLServo = 0.0;
-            targetRServo = 1.0;
+            targetLServo = SIDE_SERVO_CLOSED;
+            targetRServo = SIDE_SERVO_OPEN;
         } else {
-            targetRServo = 0.5;
-            targetLServo = 0.5;
+            targetLServo = SIDE_SERVO_CENTER;
+            targetRServo = SIDE_SERVO_CENTER;
         }
-
-        // Servo positions only go 0.0-1.0 (the old -1.0 was silently clipped to 0.0)
-        double targetWServo = gamepad1.right_trigger > 0.5 ? WINDMILL_FEED : WINDMILL_STOP;
 
         if (targetLServo != lastLServo) { leftServo.setPosition(targetLServo); lastLServo = targetLServo; }
         if (targetRServo != lastRServo) { rightServo.setPosition(targetRServo); lastRServo = targetRServo; }
-        setWindmill(targetWServo);
 
-        if (loopCounter % 10 == 0) {
-            telemetry.addData("Phase", "TELEOP");
-            telemetry.addData("Time left", clock(TELEOP_SECONDS - runtime.seconds()));
-            telemetry.addData("Windmill servo", "%.2f", lastWindmill);
-            telemetry.addData("Left servo", "%.2f", lastLServo);
-            telemetry.addData("Right servo", "%.2f", lastRServo);
+        // Windmill is its own control: hold A to feed (independent of the shooter).
+        // The A press that skips the transition does not count until A is released once.
+        if (!gamepad1.a) windmillArmed = true;
+        setWindmill(windmillArmed && gamepad1.a ? WINDMILL_FEED : WINDMILL_STOP);
+    }
 
-            telemetry.addData("Left front wheel", "%.2f", lastLF);
-            telemetry.addData("Left back wheel", "%.2f", lastLB);
-            telemetry.addData("Right front wheel", "%.2f", lastRF);
-            telemetry.addData("Right back wheel", "%.2f", lastRB);
-            telemetry.update();
-        }
+    @SuppressLint("DefaultLocale")
+    private void updateTeleOpTelemetry() {
+        telemetry.addData("Phase", "TELEOP");
+        telemetry.addData("Time left", clock(TELEOP_SECONDS - runtime.seconds()));
+
+        telemetry.addData("Shooter", "%s%s",
+                lastShooterVelocity ? String.format("target %.0f tps", lastShooter)
+                                    : String.format("power %.2f", lastShooter),
+                wasTriggerPressed && boostTimer.seconds() < SHOOTER_BOOST_SECONDS ? " (boost)" : "");
+        telemetry.addData("Shooter tps", "%.0f", shooter.getVelocity());
+        telemetry.addData("Slow mode", slowMode ? "ON (B to turn off)" : "off");
+        telemetry.addData("Intake", "%.2f", lastIntake);
+
+        telemetry.addData("Windmill servo", "%.2f", lastWindmill);
+        telemetry.addData("Left servo", "%.2f", lastLServo);
+        telemetry.addData("Right servo", "%.2f", lastRServo);
+
+        telemetry.addData("Left front wheel", "%.2f", lastLF);
+        telemetry.addData("Left back wheel", "%.2f", lastLB);
+        telemetry.addData("Right front wheel", "%.2f", lastRF);
+        telemetry.addData("Right back wheel", "%.2f", lastRB);
+        telemetry.update();
     }
 
     // =====================================================================
@@ -422,11 +529,19 @@ public class BlueFull extends LinearOpMode {
     @Override
     public void runOpMode() {
         Scheduler.reset();
+
+        // Bulk reads: every hub read in a loop comes from one cached read per hub
+        hubs = hardwareMap.getAll(LynxModule.class);
+        for (LynxModule hub : hubs) hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
+
         initMechanisms();
 
         follower = Constants.create(hardwareMap);
         follower.setPose(start);
         follower.update();
+
+        // Build every path and command during INIT so nothing is computed after START
+        Command auto = autoRoutine();
 
         telemetry.addData("Alliance", "BLUE");
         telemetry.addData("Status", "Ready - 0:30 auto, 0:08 transition, 2:00 TeleOp");
@@ -437,20 +552,25 @@ public class BlueFull extends LinearOpMode {
 
         // ---- Phase 1: AUTO (30 s, hard limit) ----
         matchTimer.reset();
-        schedule(autoRoutine());
+        schedule(auto);
 
+        int autoLoops = 0;
         while (opModeIsActive() && !autoDone && !gamepad1.back
                 && matchTimer.seconds() < AUTO_SECONDS) {
+            for (LynxModule hub : hubs) hub.clearBulkCache();
             follower.update();
             Scheduler.execute();
             updateLauncher();
 
-            telemetry.addData("Phase", "AUTO (BACK to skip)");
-            telemetry.addData("Time left", clock(AUTO_SECONDS - matchTimer.seconds()));
-            telemetry.addData("heading", follower.pose().heading());
-            telemetry.addData("shooter tps", "%.0f / %.0f", shooter.getVelocity(), SHOOTER_TARGET_TPS);
-            telemetry.addData("feeding", feedRequested && shooterAtSpeed());
-            telemetry.update();
+            // Telemetry is slow; only send it every few loops so the follower updates faster
+            if (++autoLoops % AUTO_TELEMETRY_EVERY_N_LOOPS == 0) {
+                telemetry.addData("Phase", "AUTO (BACK to skip)");
+                telemetry.addData("Time left", clock(AUTO_SECONDS - matchTimer.seconds()));
+                telemetry.addData("heading", follower.pose().heading());
+                telemetry.addData("shooter tps", "%.0f / %.0f", shooter.getVelocity(), SHOOTER_TARGET_TPS);
+                telemetry.addData("feeding", lastWindmill == WINDMILL_FEED);
+                telemetry.update();
+            }
         }
         endAuto();
 

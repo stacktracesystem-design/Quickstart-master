@@ -1,0 +1,271 @@
+//Everything+ Code V5
+package org.firstinspires.ftc.teamcode;
+
+import android.annotation.SuppressLint;
+
+import com.qualcomm.hardware.lynx.LynxModule;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.Range;
+
+import java.util.List;
+
+/*
+ * Controls (gamepad1):
+ *   Left stick       - drive / strafe
+ *   Right stick X    - turn
+ *   B (press)        - toggle slow mode for lining up shots
+ *   Left trigger     - intake
+ *   Right trigger    - shooter only (short full-power boost, then holds a velocity scaled by the trigger)
+ *   A (hold)         - windmill (feeds POLLEN into the shooter), separate from the shooter
+ *   Right bumper     - left servo 1.0 / right servo 0.0
+ *   Left bumper      - left servo 0.0 / right servo 1.0
+ */
+@TeleOp(name = "TeleOpCode", group = "Linear Opmode")
+public class TeleOpV6 extends LinearOpMode {
+
+    // ---- Tuning constants ----
+    private static final double SPEED_SCALE = 1.0;
+    private static final double SLOW_MODE_SCALE = 0.4;     // drive speed while slow mode is on (B toggles)
+
+    private static final double TRIGGER_DEADBAND = 0.05;   // ignore stick/trigger noise
+    private static final double WRITE_EPSILON = 0.01;      // smaller power changes are not sent to the motor
+
+    private static final double SHOOTER_BOOST_POWER = 1.0;
+    private static final double SHOOTER_BOOST_TIME = 0.21; // seconds of full power on press
+    private static final double SHOOTER_MAX_HOLD_POWER = 0.5; // trigger past this = full target velocity
+    private static final double SHOOTER_TARGET_TPS = 1200; // TUNE: same as auto, ticks/sec at full trigger
+
+    private static final double SERVO_CENTER = 0.5;
+    private static final double WINDMILL_ACTIVE = 0.0;     // servo range is 0..1 (was -1.0, which the SDK clips to 0)
+    private static final double WINDMILL_REST = 0.5;
+
+    private static final int TELEMETRY_EVERY_N_LOOPS = 10;
+
+    // ---- Hardware ----
+    private DcMotor leftFrontDrive, rightFrontDrive, leftBackDrive, rightBackDrive;
+    private DcMotor intake;
+    private DcMotorEx shooter;
+    private Servo leftServo, rightServo, windmillServo;
+    private List<LynxModule> hubs;
+
+    // ---- State ----
+    private final ElapsedTime runtime = new ElapsedTime();
+    private final ElapsedTime boostTimer = new ElapsedTime();
+    private boolean wasShooterPressed = false;
+    private boolean slowMode = false;
+    private boolean wasBPressed = false;
+
+    // Cached outputs: only send hardware writes when a value changes (saves loop time)
+    private double lastLF = Double.NaN, lastRF = Double.NaN, lastLB = Double.NaN, lastRB = Double.NaN;
+    private double lastIntake = Double.NaN;
+    private double lastShooter = Double.NaN;      // power, or velocity (tps) when lastShooterVelocity
+    private boolean lastShooterVelocity = false;
+    private double lastLServo = Double.NaN, lastRServo = Double.NaN, lastWServo = Double.NaN;
+
+    private int loopCounter = 0;
+
+    @Override
+    public void runOpMode() {
+        initHardware();
+
+        telemetry.addData("Status", "Ready to start");
+        telemetry.update();
+
+        waitForStart();
+        runtime.reset();
+
+        while (opModeIsActive()) {
+            loopCounter++;
+            // One bulk read per hub per loop, done only if something reads the hub
+            for (LynxModule hub : hubs) hub.clearBulkCache();
+
+            updateDrive();
+            updateIntake();
+            updateShooter();
+            updateServos();
+
+            if (loopCounter % TELEMETRY_EVERY_N_LOOPS == 0) {
+                updateTelemetry();
+            }
+        }
+
+        stopAll();
+    }
+
+    private void initHardware() {
+        hubs = hardwareMap.getAll(LynxModule.class);
+        for (LynxModule hub : hubs) hub.setBulkCachingMode(LynxModule.BulkCachingMode.MANUAL);
+
+        leftFrontDrive = hardwareMap.get(DcMotor.class, "leftfront");
+        rightFrontDrive = hardwareMap.get(DcMotor.class, "rightfront");
+        leftBackDrive = hardwareMap.get(DcMotor.class, "leftback");
+        rightBackDrive = hardwareMap.get(DcMotor.class, "rightback");
+
+        intake = hardwareMap.get(DcMotor.class, "intake");
+        shooter = hardwareMap.get(DcMotorEx.class, "shooter");
+
+        leftServo = hardwareMap.get(Servo.class, "servo_1");
+        rightServo = hardwareMap.get(Servo.class, "servo_2");
+        windmillServo = hardwareMap.get(Servo.class, "servo_3");
+
+        leftFrontDrive.setDirection(DcMotor.Direction.REVERSE);
+        leftBackDrive.setDirection(DcMotor.Direction.REVERSE);
+        rightFrontDrive.setDirection(DcMotor.Direction.FORWARD);
+        rightBackDrive.setDirection(DcMotor.Direction.FORWARD);
+
+        intake.setDirection(DcMotor.Direction.REVERSE);
+        shooter.setDirection(DcMotor.Direction.REVERSE);
+
+        // Drive motors: open-loop (no matter what the last OpMode left), hold position when sticks are released
+        for (DcMotor m : new DcMotor[]{leftFrontDrive, rightFrontDrive, leftBackDrive, rightBackDrive}) {
+            m.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+            m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        }
+
+        // Shooter: velocity control so shots stay the same as the battery drains (needs the encoder cable)
+        shooter.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
+        shooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
+        shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);  // stops fast on release instead of coasting
+    }
+
+    /** Deadband, then square while keeping the sign: finer control at low speed, same top speed. */
+    private static double shapeStick(double v) {
+        if (Math.abs(v) < TRIGGER_DEADBAND) return 0.0;
+        return v * Math.abs(v);
+    }
+
+    private void updateDrive() {
+        double drive = shapeStick(-gamepad1.left_stick_y);
+        double strafe = shapeStick(gamepad1.left_stick_x);
+        double turn = shapeStick(gamepad1.right_stick_x);
+
+        double lf = drive + strafe + turn;
+        double rf = drive - strafe - turn;
+        double lb = drive - strafe + turn;
+        double rb = drive + strafe - turn;
+
+        // Normalize so no wheel exceeds 1.0 while keeping the ratios
+        double max = Math.max(1.0, Math.max(Math.max(Math.abs(lf), Math.abs(rf)),
+                                            Math.max(Math.abs(lb), Math.abs(rb))));
+        // B toggles slow mode on each press (not while held)
+        if (gamepad1.b && !wasBPressed) slowMode = !slowMode;
+        wasBPressed = gamepad1.b;
+        double scale = (slowMode ? SLOW_MODE_SCALE : SPEED_SCALE) / max;
+
+        lastLF = setIfChanged(leftFrontDrive, lf * scale, lastLF);
+        lastRF = setIfChanged(rightFrontDrive, rf * scale, lastRF);
+        lastLB = setIfChanged(leftBackDrive, lb * scale, lastLB);
+        lastRB = setIfChanged(rightBackDrive, rb * scale, lastRB);
+    }
+
+    private void updateIntake() {
+        double power = gamepad1.left_trigger > TRIGGER_DEADBAND ? -gamepad1.left_trigger : 0.0;
+        lastIntake = setIfChanged(intake, power, lastIntake);
+    }
+
+    private void updateShooter() {
+        double trigger = gamepad1.right_trigger;
+
+        if (trigger > TRIGGER_DEADBAND) {
+            if (!wasShooterPressed) {
+                boostTimer.reset();
+                wasShooterPressed = true;
+            }
+            if (boostTimer.seconds() < SHOOTER_BOOST_TIME) {
+                setShooterPower(SHOOTER_BOOST_POWER);
+            } else {
+                // Same trigger feel as before: past SHOOTER_MAX_HOLD_POWER is full target velocity
+                double fraction = Range.clip(trigger, 0.0, SHOOTER_MAX_HOLD_POWER) / SHOOTER_MAX_HOLD_POWER;
+                setShooterVelocity(fraction * SHOOTER_TARGET_TPS);
+            }
+        } else {
+            // Released: stop right away (BRAKE mode stops the flywheel instead of letting it coast)
+            wasShooterPressed = false;
+            setShooterPower(0.0);
+        }
+    }
+
+    private void setShooterPower(double power) {
+        if (lastShooterVelocity || power != lastShooter) {
+            shooter.setPower(power);
+            lastShooter = power;
+            lastShooterVelocity = false;
+        }
+    }
+
+    private void setShooterVelocity(double tps) {
+        if (!lastShooterVelocity || Math.abs(tps - lastShooter) > 1.0) {
+            shooter.setVelocity(tps);
+            lastShooter = tps;
+            lastShooterVelocity = true;
+        }
+    }
+
+    private void updateServos() {
+        double targetL, targetR;
+        if (gamepad1.right_bumper) {
+            targetL = 1.0;
+            targetR = 0.0;
+        } else if (gamepad1.left_bumper) {
+            targetL = 0.0;
+            targetR = 1.0;
+        } else {
+            targetL = SERVO_CENTER;
+            targetR = SERVO_CENTER;
+        }
+
+        // Windmill is its own control: hold A to feed (independent of the shooter)
+        double targetW = gamepad1.a ? WINDMILL_ACTIVE : WINDMILL_REST;
+
+        lastLServo = setIfChanged(leftServo, targetL, lastLServo);
+        lastRServo = setIfChanged(rightServo, targetR, lastRServo);
+        lastWServo = setIfChanged(windmillServo, targetW, lastWServo);
+    }
+
+    @SuppressLint("DefaultLocale")
+    private void updateTelemetry() {
+        telemetry.addData("Run Time", "%.2f s", runtime.seconds());
+        telemetry.addData("Drive LF/RF", "%.2f / %.2f", lastLF, lastRF);
+        telemetry.addData("Drive LB/RB", "%.2f / %.2f", lastLB, lastRB);
+        telemetry.addData("Slow mode", slowMode ? "ON (B to turn off)" : "off");
+        telemetry.addData("Intake", "%.2f", lastIntake);
+        telemetry.addData("Shooter", lastShooterVelocity
+                ? String.format("target %.0f tps", lastShooter)
+                : String.format("power %.2f", lastShooter));
+        telemetry.addData("Shooter tps", "%.0f", shooter.getVelocity());
+        telemetry.addData("Servo L/R", "%.2f / %.2f", lastLServo, lastRServo);
+        telemetry.addData("Windmill servo", "%.2f", lastWServo);
+        telemetry.update();
+    }
+
+    private void stopAll() {
+        for (DcMotor m : new DcMotor[]{leftFrontDrive, rightFrontDrive, leftBackDrive, rightBackDrive, intake, shooter}) {
+            m.setPower(0.0);
+        }
+    }
+
+    /**
+     * Writes a motor power only when it changed by more than WRITE_EPSILON.
+     * Stopping (0) and full power (+/-1) are always sent exactly.
+     */
+    private static double setIfChanged(DcMotor motor, double power, double last) {
+        boolean exactTarget = power == 0.0 || Math.abs(power) >= 1.0;
+        if (Double.isNaN(last)
+                || Math.abs(power - last) > WRITE_EPSILON
+                || (exactTarget && power != last)) {
+            motor.setPower(power);
+            return power;
+        }
+        return last;
+    }
+
+    private static double setIfChanged(Servo servo, double position, double last) {
+        if (position != last) servo.setPosition(position);
+        return position;
+    }
+}
