@@ -29,6 +29,7 @@ import com.qualcomm.robotcore.hardware.Servo;
  *  - shooter reversed, same as TeleOp
  */
 @Autonomous(name = "Red Auto - Flower", group = "Autonomous")
+@SuppressWarnings({"unused", "FieldCanBeLocal"})
 public class RedAuto extends LinearOpMode {
 
     // ---- Tune these on the real field ----
