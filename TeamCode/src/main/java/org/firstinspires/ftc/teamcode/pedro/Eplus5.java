@@ -1,4 +1,3 @@
-//Everything+ Code V5
 package org.firstinspires.ftc.teamcode.pedro;
 
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
@@ -6,35 +5,18 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
-import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.util.Range;
 
 @TeleOp(name = "Everything+V5", group = "Linear Opmode")
+@SuppressWarnings({"unused", "FieldCanBeLocal"})
 public class Eplus5 extends LinearOpMode {
 
     private final ElapsedTime runtime = new ElapsedTime();
-
-    private DcMotor leftFrontDrive = null;
-    private DcMotor rightFrontDrive = null;
-    private DcMotor leftBackDrive = null;
-    private DcMotor rightBackDrive = null;
-
-    private ElapsedTime brakeTimer = new ElapsedTime();
     private boolean wasTriggerPressed = false;
-    private ElapsedTime boostTimer = new ElapsedTime();
 
-
-    private DcMotor intake = null;
-    private DcMotor shooter = null;
-
-    private Servo leftServo = null;
-    private Servo rightServo = null;
-    private Servo windmill_servo = null;
-
-    private final double SPEED_SCALE = 1.0;
+    private static final double SPEED_SCALE = 1.0;
 
     private double lastLF = 0, lastRF = 0, lastLB = 0, lastRB = 0;
-    private double lastIntake = 0, lastShooter = 0;
     private double lastLServo = -1, lastRServo = -1, lastWServo = -1;
 
     private int loopCounter = 0;
@@ -44,17 +26,20 @@ public class Eplus5 extends LinearOpMode {
         telemetry.addData("Status", "Initialized");
         telemetry.update();
 
-        leftFrontDrive = hardwareMap.get(DcMotor.class, "leftfront");
-        rightFrontDrive = hardwareMap.get(DcMotor.class, "rightfront");
-        leftBackDrive = hardwareMap.get(DcMotor.class, "leftback");
-        rightBackDrive = hardwareMap.get(DcMotor.class, "rightback");
+        DcMotor leftFrontDrive = hardwareMap.get(DcMotor.class, "leftfront");
+        DcMotor rightFrontDrive = hardwareMap.get(DcMotor.class, "rightfront");
+        DcMotor leftBackDrive = hardwareMap.get(DcMotor.class, "leftback");
+        DcMotor rightBackDrive = hardwareMap.get(DcMotor.class, "rightback");
 
-        intake = hardwareMap.get(DcMotor.class, "intake");
-        shooter = hardwareMap.get(DcMotor.class, "shooter");
+        DcMotor intake = hardwareMap.get(DcMotor.class, "intake");
+        DcMotor shooter = hardwareMap.get(DcMotor.class, "shooter");
 
-        leftServo = hardwareMap.get(Servo.class, "servo_1");
-        rightServo = hardwareMap.get(Servo.class, "servo_2");
-        windmill_servo = hardwareMap.get(Servo.class, "servo_3");
+        Servo leftServo = hardwareMap.get(Servo.class, "servo_1");
+        Servo rightServo = hardwareMap.get(Servo.class, "servo_2");
+        Servo windmill_servo = hardwareMap.get(Servo.class, "servo_3");
+
+        final ElapsedTime brakeTimer = new ElapsedTime();
+        final ElapsedTime boostTimer = new ElapsedTime();
 
         leftFrontDrive.setDirection(DcMotor.Direction.REVERSE);
         leftBackDrive.setDirection(DcMotor.Direction.REVERSE);
