@@ -85,6 +85,7 @@ public class BlueFull extends LinearOpMode {
     private static final double SHOOTER_WRITE_EPSILON = 0.01;
     private static final double WINDMILL_FEED = 0.0;         // full speed (servo positions are 0.0-1.0)
     private static final double WINDMILL_STOP = 0.5;         // center = stopped for a continuous servo
+    private static final double WINDMILL_REVERSE = 1.0;      // full speed the other way (hold X)
     private static final double INTAKE_POWER = 1.0;          // make negative if it spits balls out
 
     private final PoseFactory poseFactory = PoseFactory.degrees();
@@ -516,10 +517,10 @@ public class BlueFull extends LinearOpMode {
 
     /**
      * Y toggles HIGH/LOW speed. With SHOOTER_LIVE_TUNING, the D-pad changes P (up/down) and
-     * F (right/left) by the current step, and X cycles the step. One change per press.
+     * F (right/left) by the current step, and Back cycles the step. One change per press.
      */
     private void updateShooterTuning() {
-        boolean y = gamepad1.y, x = gamepad1.x;
+        boolean y = gamepad1.y, x = gamepad1.back;  // Back cycles the step (X is windmill reverse)
         boolean up = gamepad1.dpad_up, down = gamepad1.dpad_down;
         boolean left = gamepad1.dpad_left, right = gamepad1.dpad_right;
 
@@ -557,7 +558,9 @@ public class BlueFull extends LinearOpMode {
         // Windmill is its own control: hold A to feed (independent of the shooter).
         // The A press that skips the transition does not count until A is released once.
         if (!gamepad1.a) windmillArmed = true;
-        setWindmill(windmillArmed && gamepad1.a ? WINDMILL_FEED : WINDMILL_STOP);
+        if (windmillArmed && gamepad1.a) setWindmill(WINDMILL_FEED);
+        else if (gamepad1.x) setWindmill(WINDMILL_REVERSE);   // hold X to run the windmill backwards
+        else setWindmill(WINDMILL_STOP);
     }
 
     @SuppressLint("DefaultLocale")

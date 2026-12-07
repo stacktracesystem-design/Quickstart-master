@@ -21,11 +21,11 @@ import java.util.List;
  *   B (press)        - toggle slow mode for lining up shots
  *   Left trigger     - intake
  *   Right trigger    - shooter only (short full-power boost, then holds a velocity scaled by the trigger)
- *   Y (press)        - shooter speed HIGH <-> LOW
  *   A (hold)         - windmill (feeds POLLEN into the shooter), separate from the shooter
- *   D-pad up/down    - shooter P +/- step   (live PIDF tuning, only if SHOOTER_LIVE_TUNING)
- *   D-pad right/left - shooter F +/- step
- *   X (press)        - cycle the tuning step size
+ *   D-pad up/down    - shooter speed +/- SHOOTER_TPS_STEP (one change per press)
+ *   D-pad right/left - shooter P +/- step   (live tuning, only if SHOOTER_LIVE_TUNING)
+ *   Back (press)     - cycle the P tuning step size
+ *   X (hold)         - windmill reversed (backs POLLEN out)
  *   Right bumper     - left servo 1.0 / right servo 0.0
  *   Left bumper      - left servo 0.0 / right servo 1.0
  */
@@ -42,23 +42,26 @@ public class TeleOpV6 extends LinearOpMode {
     private static final double SHOOTER_BOOST_POWER = 1.0;
     private static final double SHOOTER_BOOST_TIME = 0.21; // seconds of full power on press
     private static final double SHOOTER_MAX_HOLD_POWER = 0.5; // trigger past this = full target velocity
-    private static final double SHOOTER_HIGH_TPS = 1500;   // TUNE: far shots (Y toggles), ticks/sec at full trigger
-    private static final double SHOOTER_LOW_TPS = 900;     // TUNE: near shots
+    private static final double SHOOTER_START_TPS = 1200;  // TUNE: starting speed, ticks/sec at full trigger
+    private static final double SHOOTER_TPS_STEP = 50;     // D-pad up/down changes the speed by this much
+    private static final double SHOOTER_MIN_TPS = 0;
+    private static final double SHOOTER_MAX_TPS = 2500;    // just under the measured ~2560 at full power
     // The shooter encoder counts opposite to motor power (reads about -2560 at full power), so the hub's
     // built-in velocity PID just runs full power. We flip the reading and run our own controller instead.
     private static final double SHOOTER_ENCODER_SIGN = -1.0; // set to +1 if the motor wires get fixed
 
     // ---- Shooter PIDF (from PIDFv2) ----
     // Same units as PIDFv2 / the SDK:  power = (F * target + P * (target - measured)) / 32767
-    // Tune live with the D-pad (telemetry shows P and F), then paste the numbers here.
-    private static final double SHOOTER_P = 32.767;          // TUNE: starts equal to the old 0.001 power per tps
-    private static final double SHOOTER_F = 12.8;            // TUNE: 32767 / 2560 (measured max tps)
+    // Tune P live with D-pad right/left (telemetry shows it), then paste the number here. F is set here only.
+    private static final double SHOOTER_P = 76.545;          // TUNE: starts equal to the old 0.001 power per tps
+    private static final double SHOOTER_F = 12.6;            // TUNE: 32767 / 2560 (measured max tps)
     private static final boolean SHOOTER_LIVE_TUNING = true; // set false for matches so the D-pad can't change it
     private static final double[] TUNING_STEPS = {10.0, 1.0, 0.1, 0.01, 0.001};
 
     private static final double SERVO_CENTER = 0.5;
     private static final double WINDMILL_ACTIVE = 0.0;     // servo range is 0..1 (was -1.0, which the SDK clips to 0)
     private static final double WINDMILL_REST = 0.5;
+    private static final double WINDMILL_REVERSE = 1.0;    // full speed the other way (hold X)
 
     private static final int TELEMETRY_EVERY_N_LOOPS = 10;
 
@@ -79,8 +82,8 @@ public class TeleOpV6 extends LinearOpMode {
     // Shooter PIDF / speed (live-tunable)
     private double shooterP = SHOOTER_P, shooterF = SHOOTER_F;
     private int stepIndex = 1;                 // starts at 1.0
-    private boolean highSpeed = true;
-    private boolean lastY, lastX, lastUp, lastDown, lastLeft, lastRight;
+    private double shooterTargetTps = SHOOTER_START_TPS;
+    private boolean lastBack, lastUp, lastDown, lastLeft, lastRight;
 
     // Cached outputs: only send hardware writes when a value changes (saves loop time)
     private double lastLF = Double.NaN, lastRF = Double.NaN, lastLB = Double.NaN, lastRB = Double.NaN;
@@ -205,7 +208,7 @@ public class TeleOpV6 extends LinearOpMode {
             } else {
                 // Same trigger feel as before: past SHOOTER_MAX_HOLD_POWER is full target velocity
                 double fraction = Range.clip(trigger, 0.0, SHOOTER_MAX_HOLD_POWER) / SHOOTER_MAX_HOLD_POWER;
-                setShooterVelocity(fraction * (highSpeed ? SHOOTER_HIGH_TPS : SHOOTER_LOW_TPS));
+                setShooterVelocity(fraction * shooterTargetTps);
             }
         } else {
             // Released: stop right away (BRAKE mode stops the flywheel instead of letting it coast)
@@ -223,24 +226,23 @@ public class TeleOpV6 extends LinearOpMode {
     }
 
     /**
-     * Y toggles HIGH/LOW speed. With SHOOTER_LIVE_TUNING, the D-pad changes P (up/down) and
-     * F (right/left) by the current step, and X cycles the step. One change per press.
+     * D-pad up/down changes the shooter speed by SHOOTER_TPS_STEP. With SHOOTER_LIVE_TUNING,
+     * D-pad right/left changes P by the current step, and Back cycles the step. One change per press.
      */
     private void updateShooterTuning() {
-        boolean y = gamepad1.y, x = gamepad1.x;
+        boolean back = gamepad1.back;
         boolean up = gamepad1.dpad_up, down = gamepad1.dpad_down;
         boolean left = gamepad1.dpad_left, right = gamepad1.dpad_right;
 
-        if (y && !lastY) highSpeed = !highSpeed;
+        if (up && !lastUp) shooterTargetTps = Math.min(SHOOTER_MAX_TPS, shooterTargetTps + SHOOTER_TPS_STEP);
+        if (down && !lastDown) shooterTargetTps = Math.max(SHOOTER_MIN_TPS, shooterTargetTps - SHOOTER_TPS_STEP);
         if (SHOOTER_LIVE_TUNING) {
             double step = TUNING_STEPS[stepIndex];
-            if (x && !lastX) stepIndex = (stepIndex + 1) % TUNING_STEPS.length;
-            if (up && !lastUp) shooterP += step;
-            if (down && !lastDown) shooterP = Math.max(0.0, shooterP - step);
-            if (right && !lastRight) shooterF += step;
-            if (left && !lastLeft) shooterF = Math.max(0.0, shooterF - step);
+            if (back && !lastBack) stepIndex = (stepIndex + 1) % TUNING_STEPS.length;
+            if (right && !lastRight) shooterP += step;
+            if (left && !lastLeft) shooterP = Math.max(0.0, shooterP - step);
         }
-        lastY = y; lastX = x; lastUp = up; lastDown = down; lastLeft = left; lastRight = right;
+        lastBack = back; lastUp = up; lastDown = down; lastLeft = left; lastRight = right;
     }
 
     /** Software PIDF (P + F) velocity control, run every loop (encoder sign corrected). */
@@ -270,7 +272,9 @@ public class TeleOpV6 extends LinearOpMode {
         }
 
         // Windmill is its own control: hold A to feed (independent of the shooter)
-        double targetW = gamepad1.a ? WINDMILL_ACTIVE : WINDMILL_REST;
+        double targetW = gamepad1.a ? WINDMILL_ACTIVE          // A: feed
+                : gamepad1.x ? WINDMILL_REVERSE             // X: run backwards
+                : WINDMILL_REST;
 
         lastLServo = setIfChanged(leftServo, targetL, lastLServo);
         lastRServo = setIfChanged(rightServo, targetR, lastRServo);
@@ -289,10 +293,9 @@ public class TeleOpV6 extends LinearOpMode {
                 : String.format("power %.2f", lastShooter));
         double measured = SHOOTER_ENCODER_SIGN * shooter.getVelocity();
         telemetry.addData("Shooter tps", "%.0f (power %.2f)", measured, lastShooterPower);
-        telemetry.addData("Shooter speed (Y)", highSpeed ? "HIGH %.0f" : "LOW %.0f",
-                highSpeed ? SHOOTER_HIGH_TPS : SHOOTER_LOW_TPS);
+        telemetry.addData("Shooter speed (D-pad up/down)", "%.0f tps", shooterTargetTps);
         if (lastShooterVelocity) telemetry.addData("Shooter error", "%.0f", lastShooter - measured);
-        telemetry.addData("PIDF", "P %.3f  F %.3f  step %s (X)%s", shooterP, shooterF,
+        telemetry.addData("PIDF", "P %.3f  F %.3f  step %s (Back)%s", shooterP, shooterF,
                 TUNING_STEPS[stepIndex], SHOOTER_LIVE_TUNING ? "" : " [tuning off]");
         telemetry.addData("Servo L/R", "%.2f / %.2f", lastLServo, lastRServo);
         telemetry.addData("Windmill servo", "%.2f", lastWServo);
