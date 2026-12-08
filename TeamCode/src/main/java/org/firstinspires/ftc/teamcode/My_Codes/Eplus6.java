@@ -3,12 +3,13 @@ package org.firstinspires.ftc.teamcode.My_Codes;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
 
 @TeleOp(name = "Everything+V6", group = "Linear OpMode")
-@SuppressWarnings("unused")
+@SuppressWarnings({"unused", "FieldCanBeLocal"})
 public class Eplus6 extends LinearOpMode {
 
     private final ElapsedTime runtime = new ElapsedTime();
@@ -16,6 +17,14 @@ public class Eplus6 extends LinearOpMode {
     private boolean wasTriggerPressed = false;
 
     private static final double SPEED_SCALE = 1.0;
+
+    private double targetRpm = 1500.0;
+    private static final double RPM_STEP = 100.0;
+    private static final double MIN_RPM = 0.0;
+    private static final double MAX_RPM = 3000.0;
+
+    private boolean lastDpadLeft = false;
+    private boolean lastDpadRight = false;
 
     private double lastLF = 0, lastRF = 0, lastLB = 0, lastRB = 0;
     private double lastLServo = -1, lastRServo = -1, lastWServo = -1;
@@ -33,7 +42,7 @@ public class Eplus6 extends LinearOpMode {
         DcMotor rightBackDrive = hardwareMap.get(DcMotor.class, "rightback");
 
         DcMotor intake = hardwareMap.get(DcMotor.class, "intake");
-        DcMotor shooter = hardwareMap.get(DcMotor.class, "shooter");
+        DcMotorEx shooter = hardwareMap.get(DcMotorEx.class, "shooter");
 
         Servo leftServo = hardwareMap.get(Servo.class, "servo_1");
         Servo rightServo = hardwareMap.get(Servo.class, "servo_2");
@@ -90,12 +99,22 @@ public class Eplus6 extends LinearOpMode {
             if (lbPower != lastLB) { leftBackDrive.setPower(lbPower); lastLB = lbPower; }
             if (rbPower != lastRB) { rightBackDrive.setPower(rbPower); lastRB = rbPower; }
 
+            // D-Pad Left & Right: Adjust Target RPM Controller
+            if (gamepad1.dpad_right && !lastDpadRight) {
+                targetRpm = Math.min(MAX_RPM, targetRpm + RPM_STEP);
+            }
+            lastDpadRight = gamepad1.dpad_right;
+
+            if (gamepad1.dpad_left && !lastDpadLeft) {
+                targetRpm = Math.max(MIN_RPM, targetRpm - RPM_STEP);
+            }
+            lastDpadLeft = gamepad1.dpad_left;
+
             double intakePower = -gamepad1.left_trigger;
             intakePower = Range.clip(intakePower, -1.0, 1.0);
 
-            double shooterPower;
+            double rpmScale = targetRpm / MAX_RPM;
             double boostDuration = 0.21;
-            double boostPower = 1.0;
 
             if (gamepad1.right_trigger > 0.0) {
                 if (!wasTriggerPressed) {
@@ -104,9 +123,9 @@ public class Eplus6 extends LinearOpMode {
                 }
 
                 if (boostTimer.seconds() < boostDuration) {
-                    shooterPower = boostPower;
+                    shooter.setPower(rpmScale);
                 } else {
-                    shooterPower = Range.clip(gamepad1.right_trigger, -0.5, 0.5);
+                    shooter.setVelocity(targetRpm);
                 }
             } else {
                 if (wasTriggerPressed) {
@@ -115,13 +134,12 @@ public class Eplus6 extends LinearOpMode {
                 }
 
                 if (brakeTimer.seconds() < 0.20) {
-                    shooterPower = Range.clip(-1.0, -1.0, 1.0);
+                    shooter.setPower(-1.0);
                 } else {
-                    shooterPower = 0.0;
+                    shooter.setPower(0.0);
                 }
             }
             intake.setPower(intakePower);
-            shooter.setPower(shooterPower);
 
             double targetLServo;
             double targetRServo;
@@ -153,6 +171,8 @@ public class Eplus6 extends LinearOpMode {
 
             if (loopCounter % 10 == 0) {
                 telemetry.addData("Run Time", "%.2f s", runtime.seconds());
+                telemetry.addData("Set RPM", "%.0f RPM", targetRpm);
+                telemetry.addData("Shooter Velocity", "%.1f ticks/s", shooter.getVelocity());
                 telemetry.addData("Windmill servo", "%.2f", lastWServo);
                 telemetry.addData("Left servo", "%.2f", lastLServo);
                 telemetry.addData("Right servo", "%.2f", lastRServo);
