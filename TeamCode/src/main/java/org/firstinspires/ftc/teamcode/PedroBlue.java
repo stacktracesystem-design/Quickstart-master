@@ -30,7 +30,7 @@ import org.firstinspires.ftc.teamcode.pedro.Constants;
  *  - windmill feeds the same direction as TeleOp (position 0.0)
  *  - shooter reversed, same as TeleOp
  */
-@Autonomous(name = "Blue Auto - Flower", group = "Autonomous")
+@Autonomous(name = "Auto Blue - Flower", group = "Autonomous")
 public class PedroBlue extends LinearOpMode {
 
     // ---- Tune these on the real field ----

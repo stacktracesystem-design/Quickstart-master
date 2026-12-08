@@ -6,7 +6,7 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
-@TeleOp(name = "coach_single_DC", group = "Linear Opmode")
+@TeleOp(name = "huskylen", group = "Linear Opmode")
 public class huskyLen extends LinearOpMode {
 
     private final ElapsedTime runtime = new ElapsedTime();
