@@ -18,10 +18,10 @@ public class Eplus6 extends LinearOpMode {
 
     private static final double SPEED_SCALE = 1.0;
 
-    private double targetRpm = 1500.0;
-    private static final double RPM_STEP = 100.0;
-    private static final double MIN_RPM = 0.0;
-    private static final double MAX_RPM = 3000.0;
+    private double targetRpm = 1400.0;
+    private static final double RPM_STEP = 25.0;
+    private static final double MIN_RPM = 1000.0;
+    private static final double MAX_RPM = 6000.0;
 
     private boolean lastDpadLeft = false;
     private boolean lastDpadRight = false;
