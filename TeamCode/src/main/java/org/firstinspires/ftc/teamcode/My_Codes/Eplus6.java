@@ -29,7 +29,7 @@ public class Eplus6 extends LinearOpMode {
     private double lastLF = 0, lastRF = 0, lastLB = 0, lastRB = 0;
     private double lastLServo = -1, lastRServo = -1, lastWServo = -1;
 
-    private int loopCounter = 0;
+    private int loopCounter = 10;
 
     @Override
     public void runOpMode() {
