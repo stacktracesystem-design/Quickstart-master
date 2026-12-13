@@ -128,7 +128,9 @@ public class BlueAuto extends LinearOpMode {
         intake.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         intake.setPower(0);
 
-        shovel = hardwareMap.get(Servo.class, SHOVEL_NAME);
+        // Optional: if there's no "shovel" in the configuration, run the auto without it
+        // instead of crashing at INIT
+        shovel = hardwareMap.tryGet(Servo.class, SHOVEL_NAME);
         shovelUp();   // start stowed
     }
 
@@ -184,8 +186,8 @@ public class BlueAuto extends LinearOpMode {
     private void intakeOff() { intake.setPower(0); }
 
     // ---- Shovel (standard servo) ----
-    private void shovelDown() { shovel.setPosition(SHOVEL_DOWN); }
-    private void shovelUp() { shovel.setPosition(SHOVEL_UP); }
+    private void shovelDown() { if (shovel != null) shovel.setPosition(SHOVEL_DOWN); }
+    private void shovelUp() { if (shovel != null) shovel.setPosition(SHOVEL_UP); }
 
     // ---- Routine ----
     private Command driveAndLaunch(Path path) {
@@ -232,6 +234,9 @@ public class BlueAuto extends LinearOpMode {
         follower.update();
 
         telemetry.addData("Alliance", "BLUE");
+        if (shovel == null) {
+            telemetry.addLine("WARNING: no servo named \"" + SHOVEL_NAME + "\" in the configuration, running without the shovel");
+        }
         telemetry.update();
 
         waitForStart();
