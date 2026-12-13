@@ -1,5 +1,5 @@
 //Everything+ Code V5
-package org.firstinspires.ftc.teamcode;
+package org.firstinspires.ftc.teamcode.pedro;
 
 import android.annotation.SuppressLint;
 
@@ -90,7 +90,7 @@ public class TeleOpV6 extends LinearOpMode {
     private double lastIntake = Double.NaN;
     private double lastShooter = Double.NaN;      // power, or velocity (tps) when lastShooterVelocity
     private boolean lastShooterVelocity = false;
-    private double lastShooterPower = Double.NaN; // power actually sent while in velocity mode
+    private double lastShooterPower = 0.0;        // power actually sent to the shooter (shown in telemetry)
     private double lastLServo = Double.NaN, lastRServo = Double.NaN, lastWServo = Double.NaN;
 
     private int loopCounter = 0;
@@ -202,6 +202,9 @@ public class TeleOpV6 extends LinearOpMode {
             if (!wasShooterPressed) {
                 boostTimer.reset();
                 wasShooterPressed = true;
+                // FLOAT while shooting: when the speed overshoots and the controller asks for 0 power,
+                // the flywheel coasts down instead of being braked hard (which made the speed oscillate)
+                shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
             }
             if (boostTimer.seconds() < SHOOTER_BOOST_TIME) {
                 setShooterPower(SHOOTER_BOOST_POWER);
@@ -211,8 +214,11 @@ public class TeleOpV6 extends LinearOpMode {
                 setShooterVelocity(fraction * shooterTargetTps);
             }
         } else {
-            // Released: stop right away (BRAKE mode stops the flywheel instead of letting it coast)
-            wasShooterPressed = false;
+            // Released: switch back to BRAKE so the flywheel stops right away instead of coasting
+            if (wasShooterPressed) {
+                shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+                wasShooterPressed = false;
+            }
             setShooterPower(0.0);
         }
     }
@@ -221,6 +227,7 @@ public class TeleOpV6 extends LinearOpMode {
         if (lastShooterVelocity || power != lastShooter) {
             shooter.setPower(power);
             lastShooter = power;
+            lastShooterPower = power;
             lastShooterVelocity = false;
         }
     }

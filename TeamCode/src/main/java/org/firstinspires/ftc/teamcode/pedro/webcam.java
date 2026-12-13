@@ -1,4 +1,4 @@
-package org.firstinspires.ftc.teamcode;
+package org.firstinspires.ftc.teamcode.pedro;
 
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
@@ -187,8 +187,10 @@ public class webcam extends LinearOpMode {
                     if (Math.abs(bearingError)
                             > BEARING_TOLERANCE) {
 
+                        // Bearing is positive when the tag is to the LEFT, but a
+                        // positive turn spins the robot RIGHT, so flip the sign
                         turn = clip(
-                                bearingError * TURN_GAIN,
+                                -bearingError * TURN_GAIN,
                                 MAX_TURN);
                     }
 
@@ -352,8 +354,3 @@ public class webcam extends LinearOpMode {
         rightback.setPower(0);
     }
 }
-
-//<<<<<<< andrew
-//=======
-  
-//>>>>>>> main
