@@ -11,7 +11,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 @SuppressWarnings({"FieldCanBeLocal", "SameParameterValue", "unused"})
 public class AutoCodeV6 extends LinearOpMode {
 
-    // Hardware variables (Exact match to Eplus5 + HLF HuskyLens config)
+    // Hardware variables (Exact match to TeleOpV6 + HLV3 HuskyLens config)
     private HuskyLens huskyLens;
     private DcMotor leftFrontDrive  = null;
     private DcMotor rightFrontDrive = null;
@@ -38,7 +38,7 @@ public class AutoCodeV6 extends LinearOpMode {
 
     @Override
     public void runOpMode() throws InterruptedException {
-        // 1. Hardware Mapping (Exact names from Eplus5 + "huskyLens" from HLF)
+        // 1. Hardware Mapping (Exact names from TeleOpV6 + "huskyLens" from HLV3)
         leftFrontDrive  = hardwareMap.get(DcMotor.class, "leftfront");
         rightFrontDrive = hardwareMap.get(DcMotor.class, "rightfront");
         leftBackDrive   = hardwareMap.get(DcMotor.class, "leftback");
@@ -52,8 +52,10 @@ public class AutoCodeV6 extends LinearOpMode {
         windmillServo  = hardwareMap.get(Servo.class, "servo_3");
 
         huskyLens = hardwareMap.get(HuskyLens.class, "huskyLens");
+        // Same mode as HLV3; otherwise the camera keeps whatever mode it was last left in
+        huskyLens.selectAlgorithm(HuskyLens.Algorithm.COLOR_RECOGNITION);
 
-        // 2. Motor Directions (Exact match to Eplus5)
+        // 2. Motor Directions (Exact match to TeleOpV6)
         leftFrontDrive.setDirection(DcMotor.Direction.REVERSE);
         leftBackDrive.setDirection(DcMotor.Direction.REVERSE);
         rightFrontDrive.setDirection(DcMotor.Direction.FORWARD);

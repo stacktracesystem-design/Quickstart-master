@@ -41,11 +41,14 @@ public class BlueAuto extends LinearOpMode {
     private static final String SHOOTER_NAME = "shooter";
     private static final String WINDMILL_NAME = "servo_3";
     private static final String INTAKE_NAME = "intake";
+    private static final String SHOVEL_NAME = "shovel";
 
     private static final double SHOOTER_TARGET_TPS = 1200;   // TUNE: ticks/sec that scores from 30 in.
     private static final double SHOOTER_TOLERANCE_TPS = 60;  // feed only within this of target
     private static final double WINDMILL_FEED = 0.0;         // same as TeleOp feed
     private static final double WINDMILL_STOP = 0.5;
+    private static final double SHOVEL_DOWN = 0.0;           // TUNE: "knock pollen out" position
+    private static final double SHOVEL_UP = 1.0;             // TUNE: stowed (also set at INIT)
     private static final double INTAKE_POWER = 1.0;          // make negative if it spits balls out
 
     // Shooter speed control, same as TeleOpV6. The shooter encoder counts opposite to motor power
@@ -61,6 +64,7 @@ public class BlueAuto extends LinearOpMode {
     private DcMotorEx shooter;
     private Servo windmill;
     private DcMotor intake;
+    private Servo shovel;
     private boolean feedRequested = false;
     private double shooterTargetTps = 0;   // 0 = shooter off
     private double lastWindmill = -1;
@@ -123,6 +127,9 @@ public class BlueAuto extends LinearOpMode {
         intake = hardwareMap.get(DcMotor.class, INTAKE_NAME);
         intake.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         intake.setPower(0);
+
+        shovel = hardwareMap.get(Servo.class, SHOVEL_NAME);
+        shovelUp();   // start stowed
     }
 
     private void setWindmill(double position) {
@@ -176,9 +183,9 @@ public class BlueAuto extends LinearOpMode {
     private void intakeOn() { intake.setPower(INTAKE_POWER); }
     private void intakeOff() { intake.setPower(0); }
 
-    // ---- Shovel: replace the bodies with your own code ----
-    private void shovelDown() { /* TODO: shovel to the "knock pollen out" position */ }
-    private void shovelUp() { /* TODO: shovel back to stowed */ }
+    // ---- Shovel (standard servo) ----
+    private void shovelDown() { shovel.setPosition(SHOVEL_DOWN); }
+    private void shovelUp() { shovel.setPosition(SHOVEL_UP); }
 
     // ---- Routine ----
     private Command driveAndLaunch(Path path) {
