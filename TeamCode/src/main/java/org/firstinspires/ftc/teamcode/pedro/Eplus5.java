@@ -1,5 +1,6 @@
 package org.firstinspires.ftc.teamcode.pedro;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -7,6 +8,8 @@ import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
 
+// Replaced by TeleOpV6 ("TeleOpCode"); hidden from the Driver Station so it isn't picked by mistake
+@Disabled
 @TeleOp(name = "Everything+V5", group = "Linear Opmode")
 @SuppressWarnings({"unused", "FieldCanBeLocal"})
 public class Eplus5 extends LinearOpMode {

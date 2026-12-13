@@ -18,6 +18,7 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.util.Range;
 
 /**
  * RED alliance. Start on the audience wall at (36, 8), facing 90 degrees.
@@ -47,12 +48,21 @@ public class RedAuto extends LinearOpMode {
     private static final double WINDMILL_STOP = 0.5;
     private static final double INTAKE_POWER = 1.0;          // make negative if it spits balls out
 
+    // Shooter speed control, same as TeleOpV6. The shooter encoder counts opposite to motor power
+    // (reads about -2560 at full power), so the hub's built-in velocity control (RUN_USING_ENCODER +
+    // setVelocity) just runs full power and the speed never reads as "at target". We flip the reading
+    // and run our own P + F controller instead:  power = (F * target + P * (target - measured)) / 32767
+    private static final double SHOOTER_ENCODER_SIGN = -1.0; // set to +1 if the motor wires get fixed
+    private static final double SHOOTER_P = 76.545;          // keep in sync with TeleOpV6
+    private static final double SHOOTER_F = 12.6;            // keep in sync with TeleOpV6
+
     private final PoseFactory poseFactory = PoseFactory.degrees();
     private Follower follower;
     private DcMotorEx shooter;
     private Servo windmill;
     private DcMotor intake;
     private boolean feedRequested = false;
+    private double shooterTargetTps = 0;   // 0 = shooter off
     private double lastWindmill = -1;
 
     // ---- Poses (x, y, heading in degrees) ----
@@ -104,7 +114,7 @@ public class RedAuto extends LinearOpMode {
         shooter = hardwareMap.get(DcMotorEx.class, SHOOTER_NAME);
         shooter.setDirection(DcMotorSimple.Direction.REVERSE);          // same as TeleOp
         shooter.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
-        shooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);             // velocity control (needs encoder cable!)
+        shooter.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);           // encoder still reads; we do the velocity control
         shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);  // let the flywheel coast
 
         windmill = hardwareMap.get(Servo.class, WINDMILL_NAME);
@@ -125,15 +135,21 @@ public class RedAuto extends LinearOpMode {
     // ---- Launch procedure ----
     // 1. spinUp()         flywheel starts while the robot drives to the launch spot
     // 2. startFeeding()   asks for POLLEN to be fed
-    // 3. updateLauncher() every loop: windmill turns only while the flywheel is at speed
+    // 3. updateLauncher() every loop: runs the shooter speed control, and the windmill
+    //                     turns only while the flywheel is at speed
     // 4. stopLauncher()   windmill and flywheel off
 
     private void spinUp() {
-        shooter.setVelocity(SHOOTER_TARGET_TPS);
+        shooterTargetTps = SHOOTER_TARGET_TPS;
+    }
+
+    private double shooterTps() {
+        return SHOOTER_ENCODER_SIGN * shooter.getVelocity();
     }
 
     private boolean shooterAtSpeed() {
-        return Math.abs(shooter.getVelocity() - SHOOTER_TARGET_TPS) <= SHOOTER_TOLERANCE_TPS;
+        return shooterTargetTps > 0
+                && Math.abs(shooterTps() - shooterTargetTps) <= SHOOTER_TOLERANCE_TPS;
     }
 
     private void startFeeding() {
@@ -143,10 +159,16 @@ public class RedAuto extends LinearOpMode {
     private void stopLauncher() {
         feedRequested = false;
         setWindmill(WINDMILL_STOP);
-        shooter.setVelocity(0);
+        shooterTargetTps = 0;
+        shooter.setPower(0);
     }
 
     private void updateLauncher() {
+        if (shooterTargetTps > 0) {
+            double power = (SHOOTER_F * shooterTargetTps
+                    + SHOOTER_P * (shooterTargetTps - shooterTps())) / 32767.0;
+            shooter.setPower(Range.clip(power, 0.0, 1.0));
+        }
         setWindmill(feedRequested && shooterAtSpeed() ? WINDMILL_FEED : WINDMILL_STOP);
     }
 
@@ -215,7 +237,7 @@ public class RedAuto extends LinearOpMode {
             updateLauncher();
 
             telemetry.addData("heading", follower.pose().heading());
-            telemetry.addData("shooter tps", "%.0f / %.0f", shooter.getVelocity(), SHOOTER_TARGET_TPS);
+            telemetry.addData("shooter tps", "%.0f / %.0f", shooterTps(), shooterTargetTps);
             telemetry.addData("feeding", feedRequested && shooterAtSpeed());
             telemetry.update();
         }
