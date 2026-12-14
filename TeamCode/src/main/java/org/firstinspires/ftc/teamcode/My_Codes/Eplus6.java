@@ -23,8 +23,8 @@ public class Eplus6 extends LinearOpMode {
     private static final double MIN_RPM = 1000.0;
     private static final double MAX_RPM = 6000.0;
 
-    private boolean lastDpadLeft = false;
-    private boolean lastDpadRight = false;
+    private boolean lastDpadUp = false;
+    private boolean lastDpadDown = false;
 
     private double lastLF = 0, lastRF = 0, lastLB = 0, lastRB = 0;
     private double lastLServo = -1, lastRServo = -1, lastWServo = -1;
@@ -99,16 +99,16 @@ public class Eplus6 extends LinearOpMode {
             if (lbPower != lastLB) { leftBackDrive.setPower(lbPower); lastLB = lbPower; }
             if (rbPower != lastRB) { rightBackDrive.setPower(rbPower); lastRB = rbPower; }
 
-            // D-Pad Left & Right: Adjust Target RPM Controller
-            if (gamepad1.dpad_right && !lastDpadRight) {
+            // D-Pad Up & Down: Adjust Target RPM Controller
+            if (gamepad1.dpad_up && !lastDpadUp) {
                 targetRpm = Math.min(MAX_RPM, targetRpm + RPM_STEP);
             }
-            lastDpadRight = gamepad1.dpad_right;
+            lastDpadUp = gamepad1.dpad_up;
 
-            if (gamepad1.dpad_left && !lastDpadLeft) {
+            if (gamepad1.dpad_down && !lastDpadDown) {
                 targetRpm = Math.max(MIN_RPM, targetRpm - RPM_STEP);
             }
-            lastDpadLeft = gamepad1.dpad_left;
+            lastDpadDown = gamepad1.dpad_down;
 
             double intakePower = -gamepad1.left_trigger;
             intakePower = Range.clip(intakePower, -1.0, 1.0);
@@ -144,10 +144,10 @@ public class Eplus6 extends LinearOpMode {
             double targetLServo;
             double targetRServo;
 
-            if (gamepad1.dpad_up) {
+            if (gamepad1.right_bumper) {
                 targetRServo = 0.0;
                 targetLServo = 1.0;
-            } else if (gamepad1.dpad_down) {
+            } else if (gamepad1.left_bumper) {
                 targetLServo = 0.0;
                 targetRServo = 1.0;
             } else {
@@ -157,9 +157,9 @@ public class Eplus6 extends LinearOpMode {
 
             double targetWServo;
 
-            if (gamepad1.right_bumper) {
+            if (gamepad1.a) {
                 targetWServo = 0.0;
-            } else if (gamepad1.left_bumper) {
+            } else if (gamepad1.b) {
                 targetWServo = 1.0;
             } else {
                 targetWServo = 0.5;
