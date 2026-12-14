@@ -10,7 +10,6 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 @SuppressWarnings({"FieldCanBeLocal", "SameParameterValue", "unused"})
 public class AutoCodeV6 extends LinearOpMode {
 
-        // Hardware variables (Exact match to Eplus5 driving code)
         private DcMotor leftFrontDrive  = null;
         private DcMotor rightFrontDrive = null;
         private DcMotor leftBackDrive   = null;
@@ -19,11 +18,10 @@ public class AutoCodeV6 extends LinearOpMode {
         private DcMotor intake  = null;
         private DcMotor shooter = null;
 
-        private Servo leftServo      = null; // servo_1 (Passive Flower Left Guide)
-        private Servo rightServo     = null; // servo_2 (Passive Flower Right Guide)
-        private Servo windmill_servo = null; // servo_3 (Polycarbonate Windmill Feeder/Gate)
+        private Servo leftServo      = null;
+        private Servo rightServo     = null;
+        private Servo windmill_servo = null;
 
-        // --- MOTOR & FIELD CONSTANTS (144"x144" field, 24"x24" tiles) ---
         static final double COUNTS_PER_INCH = 45.3;
 
         @Override

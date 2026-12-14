@@ -11,7 +11,7 @@ import com.qualcomm.robotcore.util.Range;
 @TeleOp(name = "Everything+V6", group = "Linear OpMode")
 @SuppressWarnings({"unused", "FieldCanBeLocal"})
 public class Eplus6 extends LinearOpMode {
-
+//hi
     private final ElapsedTime runtime = new ElapsedTime();
 
     private boolean wasTriggerPressed = false;
