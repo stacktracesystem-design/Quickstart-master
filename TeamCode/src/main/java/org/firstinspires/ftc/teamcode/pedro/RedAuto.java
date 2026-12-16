@@ -9,6 +9,7 @@ import com.pedropathing.api.Paths;
 import com.pedropathing.api.PoseFactory;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.ivy.Command;
+import com.pedropathing.ivy.CommandBuilder;
 import com.pedropathing.ivy.Scheduler;
 import com.pedropathing.math.Pose;
 import com.pedropathing.paths.Path;
@@ -20,6 +21,8 @@ import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
+
+import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 
 /**
  * RED alliance. Start on the audience wall at (36, 8), facing 90 degrees.
@@ -39,6 +42,13 @@ public class RedAuto extends LinearOpMode {
     private static final int ARM_SHAKES = 3;       // TUNE: up/down swings at each FLOWER to knock POLLEN out
     private static final double ARM_SHAKE_MS = 150; // TUNE: time per half-swing (keep < ARM_MS so it's a partial lift)
     private static final double INTAKE_MS = 1000;  // extra time to finish intaking
+
+    // FLOWER accuracy: a path counts as "done" when it's ~97% along, not when the robot is on the pose.
+    // At the FLOWER the robot holds the exact pose until it's within these, before the arms/intake act.
+    private static final double SETTLE_POS_TOL_IN = 0.5;      // TUNE: inches from the target pose
+    private static final double SETTLE_HEADING_TOL_DEG = 2.0; // TUNE: degrees from the target heading
+    private static final double SETTLE_SPEED_TOL = 1.0;       // TUNE: in/s, robot must be nearly stopped
+    private static final double SETTLE_MAX_MS = 750;          // give up and carry on after this (don't stall the auto)
 
     private static final String SHOOTER_NAME = "shooter";
     private static final String WINDMILL_NAME = "servo_3";
@@ -83,18 +93,22 @@ public class RedAuto extends LinearOpMode {
 
     // ---- Poses (x, y, heading in degrees) ----
     private final Pose start = poseFactory.of(36, 8, 90);                  // back bumper on the wall
-    private final Pose firstLaunch = poseFactory.of(58, 20, 90);            // TUNE: facing the audience-side CELL
+    private final Pose firstLaunch = poseFactory.of(58, 20, 270);           // TUNE: shooter (back) facing the audience-side CELL
     private final Pose wallFlower = poseFactory.of(20, 48, 180);           // facing the alliance-wall FLOWER
     private final Pose wallIntake = poseFactory.of(13, 48, 180);           // 7 in. closer
     private final Pose secondLaunchControl = poseFactory.of(18, 100, 0);    // bends the path around the HIVE
-    private final Pose secondLaunch = poseFactory.of(58, 122, 270);          // TUNE: facing the rear CELL
+    private final Pose secondLaunch = poseFactory.of(58, 122, 90);           // TUNE: shooter (back) facing the rear CELL
     private final Pose secondFlower = poseFactory.of(46.5, 124, 90);        // facing the top-wall FLOWER
     private final Pose secondIntake = poseFactory.of(46.5, 131, 90);        // 7 in. closer
-    private final Pose park = poseFactory.of(14, 108, 270);                 // partly inside the LOADING ZONE
+    private final Pose park = poseFactory.of(14, 108, 90);                  // partly inside the LOADING ZONE
 
     // ---- Paths ----
+    // The shooter is on the BACK, the intake on the FRONT. Headings are where the FRONT (intake) points,
+    // so at launch spots the robot faces AWAY from the CELL. The start faces the other way, so the robot
+    // turns 180 degrees gradually while pulling away from the wall (linear, not constant, so it doesn't
+    // spin with its back against the wall).
     private Path toFirstLaunch() {
-        return Paths.line(start, firstLaunch).constant(firstLaunch);
+        return Paths.line(start, firstLaunch).linear(start, firstLaunch);
     }
 
     private Path toWallFlower() {
@@ -122,7 +136,7 @@ public class RedAuto extends LinearOpMode {
     }
 
     private Path parkPath() {
-        return Paths.line(secondLaunch, park).constant(park);
+        return Paths.line(secondLaunch, park).linear(secondLaunch, park);
     }
 
     // ---- Hardware ----
@@ -239,6 +253,33 @@ public class RedAuto extends LinearOpMode {
         return sequential(sequential(steps), instant(this::armsStop));
     }
 
+    // ---- FLOWER alignment ----
+    private double poseError(Pose target) {
+        return follower.pose().distance(target);
+    }
+
+    private double headingErrorDeg(Pose target) {
+        return Math.abs(Math.toDegrees(
+                AngleUnit.normalizeRadians(follower.pose().heading() - target.heading())));
+    }
+
+    private boolean settledAt(Pose target) {
+        return poseError(target) <= SETTLE_POS_TOL_IN
+                && headingErrorDeg(target) <= SETTLE_HEADING_TOL_DEG
+                && follower.velocity().linSpeed() <= SETTLE_SPEED_TOL;
+    }
+
+    // Hold the exact pose until the robot is on it and stopped (or SETTLE_MAX_MS runs out)
+    private Command settleAt(Pose target) {
+        ElapsedTime timer = new ElapsedTime();
+        return new CommandBuilder()
+                .setStart(() -> {
+                    follower.hold(target);
+                    timer.reset();
+                })
+                .setDone(() -> settledAt(target) || timer.milliseconds() >= SETTLE_MAX_MS);
+    }
+
     // ---- Routine ----
     private Command driveAndLaunch(Path path) {
         return sequential(
@@ -254,9 +295,11 @@ public class RedAuto extends LinearOpMode {
     private Command collectFlower(Path approach, Path creep) {
         return sequential(
                 follow(follower, approach),
+                settleAt(approach.endPose()),   // lined up square on the FLOWER before the arms drop
                 instant(this::intakeOn),
                 lowerArms(),                    // arms down before touching the FLOWER
                 follow(follower, creep),
+                settleAt(creep.endPose()),      // fully in, centred, and stopped before shaking
                 shakeArms(),                    // knock POLLEN out of the FLOWER into the intake
                 waitMs(INTAKE_MS),
                 raiseArms()                     // arms up before driving away
@@ -295,7 +338,8 @@ public class RedAuto extends LinearOpMode {
             Scheduler.execute();
             updateLauncher();
 
-            telemetry.addData("heading", follower.pose().heading());
+            telemetry.addData("pose", "x %.1f  y %.1f  h %.1f°", follower.pose().x(), follower.pose().y(),
+                    Math.toDegrees(follower.pose().heading()));
             telemetry.addData("shooter tps", "%.0f / %.0f", shooterTps(), shooterTargetTps);
             telemetry.addData("feeding", feedRequested && shooterAtSpeed());
             telemetry.update();
