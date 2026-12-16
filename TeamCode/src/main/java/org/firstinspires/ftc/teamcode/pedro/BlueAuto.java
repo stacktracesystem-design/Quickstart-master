@@ -18,6 +18,8 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.Range;
 
 /**
  * BLUE alliance. Start on the rear wall at (108, 136), facing 270 degrees.
@@ -33,25 +35,48 @@ public class BlueAuto extends LinearOpMode {
 
     // ---- Tune these on the real field ----
     private static final double LAUNCH_MS = 2500;  // feed window: time to launch 4 POLLEN
-    private static final double SHOVEL_MS = 1500;  // time for the shovel to empty the FLOWER
+    private static final double ARM_MS = 450;      // TUNE: time for the FLOWER arms to fully lower / raise
     private static final double INTAKE_MS = 1000;  // extra time to finish intaking
 
     private static final String SHOOTER_NAME = "shooter";
     private static final String WINDMILL_NAME = "servo_3";
     private static final String INTAKE_NAME = "intake";
+    private static final String LEFT_ARM_NAME = "servo_1";   // passive FLOWER arm, left
+    private static final String RIGHT_ARM_NAME = "servo_2";  // passive FLOWER arm, right
 
-    private static final double SHOOTER_TARGET_TPS = 1200;   // TUNE: ticks/sec that scores from 30 in.
+    // ---- Shooter: same strength and PIDF as TeleOpOnMain (main branch). Keep these in sync. ----
+    private static final double SHOOTER_TARGET_TPS = 1200;   // = TeleOp SHOOTER_START_TPS at full trigger
+    private static final double SHOOTER_BOOST_POWER = 1.0;   // = TeleOp: full power kick on spin-up
+    private static final double SHOOTER_BOOST_TIME = 0.21;   // = TeleOp, seconds
+    private static final double SHOOTER_P = 76.545;          // = TeleOp SHOOTER_P
+    private static final double SHOOTER_F = 12.6;            // = TeleOp SHOOTER_F (32767 / 2560 measured max tps)
+    // The shooter encoder counts opposite to motor power (reads about -2560 at full power), so the hub's
+    // built-in velocity PID just runs full power. Same as TeleOp: flip the reading and run our own
+    // controller:  power = (F * target + P * (target - measured)) / 32767
+    private static final double SHOOTER_ENCODER_SIGN = -1.0; // set to +1 if the encoder wiring gets fixed
     private static final double SHOOTER_TOLERANCE_TPS = 60;  // feed only within this of target
     private static final double WINDMILL_FEED = 0.0;         // same as TeleOp feed
     private static final double WINDMILL_STOP = 0.5;
     private static final double INTAKE_POWER = 1.0;          // make negative if it spits balls out
+
+    // FLOWER arms are continuous-rotation servos, same as TeleOpV6 / AutoCodeV6:
+    // 0.5 = stop, and how far they move depends on how long they run (ARM_MS)
+    private static final double ARM_STOP = 0.5;
+    private static final double LEFT_ARM_DOWN = 1.0;         // TeleOp right bumper
+    private static final double RIGHT_ARM_DOWN = 0.0;
+    private static final double LEFT_ARM_UP = 0.0;           // TeleOp left bumper
+    private static final double RIGHT_ARM_UP = 1.0;
 
     private final PoseFactory poseFactory = PoseFactory.degrees();
     private Follower follower;
     private DcMotorEx shooter;
     private Servo windmill;
     private DcMotor intake;
+    private Servo leftArm;
+    private Servo rightArm;
     private boolean feedRequested = false;
+    private double shooterTargetTps = 0;   // 0 = shooter off
+    private final ElapsedTime boostTimer = new ElapsedTime();
     private double lastWindmill = -1;
 
     // ---- Poses (x, y, heading in degrees) ----
@@ -103,8 +128,8 @@ public class BlueAuto extends LinearOpMode {
         shooter = hardwareMap.get(DcMotorEx.class, SHOOTER_NAME);
         shooter.setDirection(DcMotorSimple.Direction.REVERSE);          // same as TeleOp
         shooter.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
-        shooter.setMode(DcMotor.RunMode.RUN_USING_ENCODER);             // velocity control (needs encoder cable!)
-        shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);  // let the flywheel coast
+        shooter.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);           // encoder still reads; we do the velocity control
+        shooter.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);  // same as TeleOp: stops fast
 
         windmill = hardwareMap.get(Servo.class, WINDMILL_NAME);
         setWindmill(WINDMILL_STOP);
@@ -112,6 +137,10 @@ public class BlueAuto extends LinearOpMode {
         intake = hardwareMap.get(DcMotor.class, INTAKE_NAME);
         intake.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
         intake.setPower(0);
+
+        leftArm = hardwareMap.get(Servo.class, LEFT_ARM_NAME);
+        rightArm = hardwareMap.get(Servo.class, RIGHT_ARM_NAME);
+        armsStop();   // arms start up (stowed) and not moving
     }
 
     private void setWindmill(double position) {
@@ -124,15 +153,22 @@ public class BlueAuto extends LinearOpMode {
     // ---- Launch procedure ----
     // 1. spinUp()         flywheel starts while the robot drives to the launch spot
     // 2. startFeeding()   asks for POLLEN to be fed
-    // 3. updateLauncher() every loop: windmill turns only while the flywheel is at speed
+    // 3. updateLauncher() every loop: boost, then PIDF speed control; the windmill
+    //                     turns only while the flywheel is at speed
     // 4. stopLauncher()   windmill and flywheel off
 
     private void spinUp() {
-        shooter.setVelocity(SHOOTER_TARGET_TPS);
+        shooterTargetTps = SHOOTER_TARGET_TPS;
+        boostTimer.reset();
+    }
+
+    private double shooterTps() {
+        return SHOOTER_ENCODER_SIGN * shooter.getVelocity();
     }
 
     private boolean shooterAtSpeed() {
-        return Math.abs(shooter.getVelocity() - SHOOTER_TARGET_TPS) <= SHOOTER_TOLERANCE_TPS;
+        return shooterTargetTps > 0
+                && Math.abs(shooterTps() - shooterTargetTps) <= SHOOTER_TOLERANCE_TPS;
     }
 
     private void startFeeding() {
@@ -142,10 +178,21 @@ public class BlueAuto extends LinearOpMode {
     private void stopLauncher() {
         feedRequested = false;
         setWindmill(WINDMILL_STOP);
-        shooter.setVelocity(0);
+        shooterTargetTps = 0;
+        shooter.setPower(0);
     }
 
     private void updateLauncher() {
+        if (shooterTargetTps > 0) {
+            double power;
+            if (boostTimer.seconds() < SHOOTER_BOOST_TIME) {
+                power = SHOOTER_BOOST_POWER;
+            } else {
+                power = (SHOOTER_F * shooterTargetTps
+                        + SHOOTER_P * (shooterTargetTps - shooterTps())) / 32767.0;
+            }
+            shooter.setPower(Range.clip(power, 0.0, 1.0));
+        }
         setWindmill(feedRequested && shooterAtSpeed() ? WINDMILL_FEED : WINDMILL_STOP);
     }
 
@@ -153,9 +200,29 @@ public class BlueAuto extends LinearOpMode {
     private void intakeOn() { intake.setPower(INTAKE_POWER); }
     private void intakeOff() { intake.setPower(0); }
 
-    // ---- Shovel: replace the bodies with your own code ----
-    private void shovelDown() { /* TODO: shovel to the "knock pollen out" position */ }
-    private void shovelUp() { /* TODO: shovel back to stowed */ }
+    // ---- FLOWER arms: run for ARM_MS, then stop ----
+    private void setArms(double left, double right) {
+        leftArm.setPosition(left);
+        rightArm.setPosition(right);
+    }
+
+    private void armsStop() { setArms(ARM_STOP, ARM_STOP); }
+
+    private Command lowerArms() {
+        return sequential(
+                instant(() -> setArms(LEFT_ARM_DOWN, RIGHT_ARM_DOWN)),
+                waitMs(ARM_MS),
+                instant(this::armsStop)
+        );
+    }
+
+    private Command raiseArms() {
+        return sequential(
+                instant(() -> setArms(LEFT_ARM_UP, RIGHT_ARM_UP)),
+                waitMs(ARM_MS),
+                instant(this::armsStop)
+        );
+    }
 
     // ---- Routine ----
     private Command driveAndLaunch(Path path) {
@@ -172,12 +239,11 @@ public class BlueAuto extends LinearOpMode {
     private Command collectFlower(Path approach, Path creep) {
         return sequential(
                 follow(follower, approach),
-                instant(this::shovelDown),
-                waitMs(SHOVEL_MS),
                 instant(this::intakeOn),
+                lowerArms(),                    // arms down before touching the FLOWER
                 follow(follower, creep),
                 waitMs(INTAKE_MS),
-                instant(this::shovelUp)
+                raiseArms()                     // arms up before driving away
         );
     }
 
@@ -214,12 +280,13 @@ public class BlueAuto extends LinearOpMode {
             updateLauncher();
 
             telemetry.addData("heading", follower.pose().heading());
-            telemetry.addData("shooter tps", "%.0f / %.0f", shooter.getVelocity(), SHOOTER_TARGET_TPS);
+            telemetry.addData("shooter tps", "%.0f / %.0f", shooterTps(), shooterTargetTps);
             telemetry.addData("feeding", feedRequested && shooterAtSpeed());
             telemetry.update();
         }
 
         stopLauncher();
         intakeOff();
+        armsStop();
     }
 }
