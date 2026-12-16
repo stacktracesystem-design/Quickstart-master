@@ -36,6 +36,8 @@ public class BlueAuto extends LinearOpMode {
     // ---- Tune these on the real field ----
     private static final double LAUNCH_MS = 2500;  // feed window: time to launch 4 POLLEN
     private static final double ARM_MS = 450;      // TUNE: time for the FLOWER arms to fully lower / raise
+    private static final int ARM_SHAKES = 3;       // TUNE: up/down swings at each FLOWER to knock POLLEN out
+    private static final double ARM_SHAKE_MS = 150; // TUNE: time per half-swing (keep < ARM_MS so it's a partial lift)
     private static final double INTAKE_MS = 1000;  // extra time to finish intaking
 
     private static final String SHOOTER_NAME = "shooter";
@@ -224,6 +226,19 @@ public class BlueAuto extends LinearOpMode {
         );
     }
 
+    // Swing the lowered arms partway up and back down ARM_SHAKES times. Up and down run for the same
+    // time, so the arms end where they started (down).
+    private Command shakeArms() {
+        Command[] steps = new Command[ARM_SHAKES * 4];
+        for (int i = 0; i < ARM_SHAKES; i++) {
+            steps[i * 4] = instant(() -> setArms(LEFT_ARM_UP, RIGHT_ARM_UP));
+            steps[i * 4 + 1] = waitMs(ARM_SHAKE_MS);
+            steps[i * 4 + 2] = instant(() -> setArms(LEFT_ARM_DOWN, RIGHT_ARM_DOWN));
+            steps[i * 4 + 3] = waitMs(ARM_SHAKE_MS);
+        }
+        return sequential(sequential(steps), instant(this::armsStop));
+    }
+
     // ---- Routine ----
     private Command driveAndLaunch(Path path) {
         return sequential(
@@ -242,6 +257,7 @@ public class BlueAuto extends LinearOpMode {
                 instant(this::intakeOn),
                 lowerArms(),                    // arms down before touching the FLOWER
                 follow(follower, creep),
+                shakeArms(),                    // knock POLLEN out of the FLOWER into the intake
                 waitMs(INTAKE_MS),
                 raiseArms()                     // arms up before driving away
         );
