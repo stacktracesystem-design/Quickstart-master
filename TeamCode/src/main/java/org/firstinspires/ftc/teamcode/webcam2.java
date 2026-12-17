@@ -352,8 +352,3 @@ public class webcam2 extends LinearOpMode {
         rightback.setPower(0);
     }
 }
-
-//<<<<<<< andrew
-//=======
-  
-//>>>>>>> main
