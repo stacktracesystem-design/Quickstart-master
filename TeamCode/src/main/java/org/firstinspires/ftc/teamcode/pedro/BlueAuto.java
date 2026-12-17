@@ -34,6 +34,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
  *  - shooter reversed, same as TeleOp
  */
 @Autonomous(name = "Blue Auto - Flower", group = "Autonomous")
+@SuppressWarnings({"unused", "FieldCanBeLocal"})
 public class BlueAuto extends LinearOpMode {
 
     // ---- Tune these on the real field ----
