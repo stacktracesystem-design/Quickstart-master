@@ -64,14 +64,21 @@ public class RedPark extends LinearOpMode {
         follower.setPose(start);
         follower.update();
 
-        telemetry.addData("Alliance", "RED (park)");
-        telemetry.update();
-
-        waitForStart();
+        // Live coordinates during INIT: check the robot is on the start spot before pressing START.
+        // follower.update() only reads the Pinpoint here (no path yet), so the motors stay off.
+        while (opModeInInit()) {
+            follower.update();
+            telemetry.addData("Alliance", "RED (park)");
+            telemetry.addData("start spot", "x %.1f  y %.1f  h %.0f°", start.x(), start.y(), Math.toDegrees(start.heading()));
+            telemetry.addData("robot now", "x %.1f  y %.1f  h %.1f°", follower.pose().x(), follower.pose().y(),
+                    Math.toDegrees(follower.pose().heading()));
+            telemetry.update();
+        }
         schedule(autoRoutine());
 
         while (opModeIsActive()) {
             follower.update();
+            PoseStorage.save(PoseStorage.Alliance.RED, follower.pose());   // TeleOpCode continues from here
             Scheduler.execute();
 
             telemetry.addData("x", follower.pose().x());
