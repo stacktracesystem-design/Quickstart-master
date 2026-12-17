@@ -12,6 +12,7 @@ import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
@@ -22,12 +23,14 @@ import org.firstinspires.ftc.teamcode.pedro.PoseStorage;
 import java.util.List;
 
 /*
- * Controls (gamepad1, except where noted):
+ * Controls: gamepad 1 and gamepad 2 have the SAME controls, except gamepad 2's left trigger.
+ *   (Sticks: whichever gamepad is pushing drives; gamepad 1 wins if both are. Buttons: either one.
+ *    Right trigger: the harder-pressed one.)
  *   Left stick       - drive / strafe
  *   Right stick X    - turn
  *   B (press)        - toggle slow mode for lining up shots
- *   Left trigger     - intake
- *   GAMEPAD 2 left trigger - intake in reverse (spits balls out; overrides gamepad 1)
+ *   Left trigger     - GAMEPAD 1: intake
+ *                      GAMEPAD 2: intake in reverse (spits balls out; overrides gamepad 1)
  *   Right trigger    - shooter only (short full-power boost, then holds a velocity scaled by the trigger)
  *   A (hold)         - windmill (feeds POLLEN into the shooter), separate from the shooter
  *   X (hold)         - windmill reversed (backs POLLEN out)
@@ -38,6 +41,9 @@ import java.util.List;
  *                       Holds the spot when it gets there. Push any stick past 30% to take back control.
  * INIT only: X = BLUE, B = RED (the alliance is set automatically if an auto ran first),
  *            Y = robot is on its alliance's Flower-auto start spot (sets the position for practice)
+ *
+ * "Red TeleOp" (RedTeleOp.java) and "Blue TeleOp" (BlueTeleOp.java) are this same TeleOp locked to one
+ * alliance (X/B do nothing in INIT). The stick-click shooting spots for each alliance live in those files.
  */
 @TeleOp(name = "TeleOpCode", group = "Linear Opmode")
 public class TeleOpOnMain extends LinearOpMode {
@@ -71,14 +77,8 @@ public class TeleOpOnMain extends LinearOpMode {
     private static final int TELEMETRY_EVERY_N_LOOPS = 10;
 
     private static final PoseFactory DEG = PoseFactory.degrees();  // same as the autos
-    // ---- Auto-drive shooting spots (x, y in inches, heading in degrees; Pedro field coordinates) ----
-    // Red measured in the Pedro visualizer. Blue = Red rotated 180 degrees on the 141.5 in. field
-    // (x -> 141.5 - x, y -> 141.5 - y, heading + 180), same as the autos.
-    // Heading is where the FRONT (intake) points; the shooter is on the back.
-    private static final Pose RED_REAR_SHOOT      = DEG.of(60.75, 132.75, 90);  // by the box; front away from the HIVE
-    private static final Pose RED_AUDIENCE_SHOOT  = DEG.of(59.75, 8.75, 90);    // by the tape line; front toward the HIVE
-    private static final Pose BLUE_REAR_SHOOT     = DEG.of(81.75, 132.75, 270); // mirror of RED_AUDIENCE_SHOOT
-    private static final Pose BLUE_AUDIENCE_SHOOT = DEG.of(80.75, 8.75, 270);   // mirror of RED_REAR_SHOOT
+    // ---- Auto-drive shooting spots ----
+    // Set in RedTeleOp.java (RED: REAR_SHOOT / AUDIENCE_SHOOT) and BlueTeleOp.java (BLUE: same names).
     // Same start spots as RedAuto / BlueAuto (used by Y in INIT)
     private static final Pose RED_START  = DEG.of(36, 8, 90);
     private static final Pose BLUE_START = DEG.of(105.5, 133.5, 270);
@@ -95,6 +95,11 @@ public class TeleOpOnMain extends LinearOpMode {
     private Follower follower;
     private PoseStorage.Alliance alliance = PoseStorage.alliance;  // from the last auto, if one ran
     private String poseSource = "Pinpoint only (press Y on the start spot, or run an auto first)";
+
+    /** RedTeleOp / BlueTeleOp lock the alliance here. null (TeleOpCode) = pick with X / B in INIT. */
+    protected PoseStorage.Alliance fixedAlliance() {
+        return null;
+    }
 
     private enum AutoSpot { NONE, REAR, AUDIENCE }
     private AutoSpot autoSpot = AutoSpot.NONE;
@@ -122,6 +127,8 @@ public class TeleOpOnMain extends LinearOpMode {
     @Override
     public void runOpMode() {
         initHardware();
+        PoseStorage.Alliance fixed = fixedAlliance();
+        if (fixed != null) alliance = fixed;
 
         if (follower != null && PoseStorage.lastPose != null) {
             follower.setPose(PoseStorage.lastPose);   // carry on from where the auto ended
@@ -130,20 +137,29 @@ public class TeleOpOnMain extends LinearOpMode {
 
         // INIT: pick the alliance, optionally set the start position, and watch live coordinates
         while (opModeInInit()) {
-            if (gamepad1.x) alliance = PoseStorage.Alliance.BLUE;
-            if (gamepad1.b) alliance = PoseStorage.Alliance.RED;
-            if (gamepad1.y && follower != null && alliance != null) {
+            if (fixed == null) {
+                if (gamepad1.x || gamepad2.x) alliance = PoseStorage.Alliance.BLUE;
+                if (gamepad1.b || gamepad2.b) alliance = PoseStorage.Alliance.RED;
+            }
+            if ((gamepad1.y || gamepad2.y) && follower != null && alliance != null) {
                 follower.setPose(alliance == PoseStorage.Alliance.RED ? RED_START : BLUE_START);
                 poseSource = "set with Y (robot on the " + alliance + " auto start spot)";
             }
             telemetry.addData("Status", "Ready to start");
-            telemetry.addData("Alliance", alliance == null ? "NOT SET: X = BLUE, B = RED" : alliance + "  (X = BLUE, B = RED)");
+            if (fixed != null) {
+                telemetry.addData("Alliance", fixed + " (locked by this TeleOp)");
+                if (PoseStorage.alliance != null && PoseStorage.alliance != fixed) {
+                    telemetry.addData("WARNING", "the last auto was " + PoseStorage.alliance + ": wrong TeleOp picked?");
+                }
+            } else {
+                telemetry.addData("Alliance", alliance == null ? "NOT SET: X = BLUE, B = RED" : alliance + "  (X = BLUE, B = RED)");
+            }
             telemetry.addData("Position source", poseSource);
             addPoseTelemetry();
             telemetry.update();
             sleep(50);
         }
-        wasBPressed = gamepad1.b;   // B picked the alliance in INIT: don't also toggle slow mode at START
+        wasBPressed = gamepad1.b || gamepad2.b;   // B picked the alliance in INIT: don't also toggle slow mode at START
         runtime.reset();
 
         while (opModeIsActive()) {
@@ -214,9 +230,10 @@ public class TeleOpOnMain extends LinearOpMode {
     }
 
     private void updateDrive() {
-        double drive = shapeStick(-gamepad1.left_stick_y);
-        double strafe = shapeStick(gamepad1.left_stick_x);
-        double turn = shapeStick(gamepad1.right_stick_x);
+        Gamepad g = sticksMoved(gamepad1, TRIGGER_DEADBAND) ? gamepad1 : gamepad2;  // gamepad 1 wins if both push
+        double drive = shapeStick(-g.left_stick_y);
+        double strafe = shapeStick(g.left_stick_x);
+        double turn = shapeStick(g.right_stick_x);
 
         double lf = drive + strafe + turn;
         double rf = drive - strafe - turn;
@@ -227,8 +244,9 @@ public class TeleOpOnMain extends LinearOpMode {
         double max = Math.max(1.0, Math.max(Math.max(Math.abs(lf), Math.abs(rf)),
                                             Math.max(Math.abs(lb), Math.abs(rb))));
         // B toggles slow mode on each press (not while held)
-        if (gamepad1.b && !wasBPressed) slowMode = !slowMode;
-        wasBPressed = gamepad1.b;
+        boolean b = gamepad1.b || gamepad2.b;
+        if (b && !wasBPressed) slowMode = !slowMode;
+        wasBPressed = b;
         double scale = (slowMode ? SLOW_MODE_SCALE : SPEED_SCALE) / max;
 
         lastLF = setIfChanged(leftFrontDrive, lf * scale, lastLF);
@@ -241,8 +259,8 @@ public class TeleOpOnMain extends LinearOpMode {
 
     /** Handles the stick clicks. Returns true while auto-drive is controlling the wheels. */
     private boolean updateAutoDrive() {
-        boolean leftClick = gamepad1.left_stick_button;
-        boolean rightClick = gamepad1.right_stick_button;
+        boolean leftClick = gamepad1.left_stick_button || gamepad2.left_stick_button;
+        boolean rightClick = gamepad1.right_stick_button || gamepad2.right_stick_button;
         if (follower != null && alliance != null) {
             if (leftClick && !lastLeftClick) startAutoDrive(AutoSpot.REAR);
             if (rightClick && !lastRightClick) startAutoDrive(AutoSpot.AUDIENCE);
@@ -253,9 +271,7 @@ public class TeleOpOnMain extends LinearOpMode {
         if (autoSpot == AutoSpot.NONE) return false;
 
         // Driver takes back control by pushing any stick (ignored while a stick is clicked in)
-        boolean sticksMoved = Math.abs(gamepad1.left_stick_x) > AUTO_DRIVE_CANCEL
-                || Math.abs(gamepad1.left_stick_y) > AUTO_DRIVE_CANCEL
-                || Math.abs(gamepad1.right_stick_x) > AUTO_DRIVE_CANCEL;
+        boolean sticksMoved = sticksMoved(gamepad1, AUTO_DRIVE_CANCEL) || sticksMoved(gamepad2, AUTO_DRIVE_CANCEL);
         if (sticksMoved && !leftClick && !rightClick) {
             cancelAutoDrive();
             return false;
@@ -266,11 +282,18 @@ public class TeleOpOnMain extends LinearOpMode {
         return true;
     }
 
+    /** True if any driving stick on this gamepad is pushed past the threshold. */
+    private static boolean sticksMoved(Gamepad g, double threshold) {
+        return Math.abs(g.left_stick_x) > threshold
+                || Math.abs(g.left_stick_y) > threshold
+                || Math.abs(g.right_stick_x) > threshold;
+    }
+
     private void startAutoDrive(AutoSpot spot) {
         boolean red = alliance == PoseStorage.Alliance.RED;
         autoTarget = spot == AutoSpot.REAR
-                ? (red ? RED_REAR_SHOOT : BLUE_REAR_SHOOT)
-                : (red ? RED_AUDIENCE_SHOOT : BLUE_AUDIENCE_SHOOT);
+                ? (red ? RedTeleOp.REAR_SHOOT : BlueTeleOp.REAR_SHOOT)
+                : (red ? RedTeleOp.AUDIENCE_SHOOT : BlueTeleOp.AUDIENCE_SHOOT);
         follower.localizer.update();
         Pose from = follower.pose();
         if (from.distance(autoTarget) < 1.0) {
@@ -301,7 +324,7 @@ public class TeleOpOnMain extends LinearOpMode {
     }
 
     private void updateShooter() {
-        double trigger = gamepad1.right_trigger;
+        double trigger = Math.max(gamepad1.right_trigger, gamepad2.right_trigger);
 
         if (trigger > TRIGGER_DEADBAND) {
             if (!wasShooterPressed) {
@@ -345,10 +368,10 @@ public class TeleOpOnMain extends LinearOpMode {
 
     private void updateServos() {
         double targetL, targetR;
-        if (gamepad1.right_bumper) {
+        if (gamepad1.right_bumper || gamepad2.right_bumper) {
             targetL = 1.0;
             targetR = 0.0;
-        } else if (gamepad1.left_bumper) {
+        } else if (gamepad1.left_bumper || gamepad2.left_bumper) {
             targetL = 0.0;
             targetR = 1.0;
         } else {
@@ -357,8 +380,8 @@ public class TeleOpOnMain extends LinearOpMode {
         }
 
         // Windmill is its own control: hold A to feed (independent of the shooter)
-        double targetW = gamepad1.a ? WINDMILL_ACTIVE          // A: feed
-                : gamepad1.x ? WINDMILL_REVERSE             // X: run backwards
+        double targetW = (gamepad1.a || gamepad2.a) ? WINDMILL_ACTIVE          // A: feed
+                : (gamepad1.x || gamepad2.x) ? WINDMILL_REVERSE             // X: run backwards
                 : WINDMILL_REST;
 
         lastLServo = setIfChanged(leftServo, targetL, lastLServo);
