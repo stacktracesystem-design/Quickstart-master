@@ -20,7 +20,7 @@ public class RedTeleOp extends TeleOpOnMain {
     // ---- RED stick-click spots (x, y in inches, heading in degrees; Pedro field coordinates) ----
     // Measured in the Pedro visualizer. Heading is where the FRONT (intake) points; the shooter is on the back.
     public static final Pose REAR_SHOOT     = DEG.of(60.75, 132.75, 90);  // LEFT click: by the box; front away from the HIVE
-    public static final Pose AUDIENCE_SHOOT = DEG.of(59.75, 8.75, 90);    // RIGHT click: by the tape line; front toward the HIVE
+    public static final Pose AUDIENCE_SHOOT = DEG.of(59.75, 8.75, 270);   // RIGHT click: by the tape line; front faces 270 deg
 
     @Override
     protected PoseStorage.Alliance fixedAlliance() {

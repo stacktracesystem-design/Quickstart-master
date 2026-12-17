@@ -18,10 +18,9 @@ public class BlueTeleOp extends TeleOpOnMain {
     private static final PoseFactory DEG = PoseFactory.degrees();  // same as the autos
 
     // ---- BLUE stick-click spots (x, y in inches, heading in degrees; Pedro field coordinates) ----
-    // Red's spots rotated 180 degrees on the 141.5 in. field (x -> 141.5 - x, y -> 141.5 - y, heading + 180),
-    // same as the autos. Measure them in the visualizer and replace these if Blue's field is different.
-    public static final Pose REAR_SHOOT     = DEG.of(81.75, 132.75, 270); // LEFT click: mirror of Red's AUDIENCE_SHOOT
-    public static final Pose AUDIENCE_SHOOT = DEG.of(80.75, 8.75, 270);   // RIGHT click: mirror of Red's REAR_SHOOT
+    // Measured in the Pedro visualizer. Heading is where the FRONT (intake) points; the shooter is on the back.
+    public static final Pose REAR_SHOOT     = DEG.of(83.75, 132.75, 90);  // LEFT click: measured
+    public static final Pose AUDIENCE_SHOOT = DEG.of(80.75, 8.75, 270);   // RIGHT click: measured
 
     @Override
     protected PoseStorage.Alliance fixedAlliance() {
