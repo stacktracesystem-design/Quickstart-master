@@ -140,9 +140,9 @@ public class webcam2 extends LinearOpMode {
                 // Manual driving when A is not held
                 if (!gamepad1.a) {
 
-                    drive = -gamepad1.left_stick_y;
-                    strafe = gamepad1.left_stick_x;
-                    turn = gamepad1.right_stick_x;
+                    drive = stick(-gamepad1.left_stick_y);
+                    strafe = stick(gamepad1.left_stick_x);
+                    turn = stick(gamepad1.right_stick_x);
 
                 }
 
@@ -350,5 +350,10 @@ public class webcam2 extends LinearOpMode {
         rightfront.setPower(0);
         leftback.setPower(0);
         rightback.setPower(0);
+    }
+
+    /** Sticks rarely rest at exactly 0; treat small readings as 0 so the motors get 0 power and BRAKE. */
+    private static double stick(double v) {
+        return Math.abs(v) < 0.05 ? 0.0 : v;
     }
 }

@@ -93,9 +93,9 @@ public class HLV3 extends LinearOpMode {
         while (opModeIsActive()) {
             loopCounter++;
 
-            double drive  = -gamepad1.left_stick_y;
-            double strafe = gamepad1.left_stick_x;
-            double turn   = gamepad1.right_stick_x;
+            double drive  = stick(-gamepad1.left_stick_y);
+            double strafe = stick(gamepad1.left_stick_x);
+            double turn   = stick(gamepad1.right_stick_x);
             double intakePower = Range.clip(-gamepad1.left_trigger, -1.0, 1.0);
 
             String visionStatus = "Manual Drive";
@@ -241,5 +241,10 @@ public class HLV3 extends LinearOpMode {
         double sign = Math.signum(rawPower);
         double mag = Range.clip(Math.abs(rawPower), minPower, maxPower);
         return sign * mag;
+    }
+
+    /** Sticks rarely rest at exactly 0; treat small readings as 0 so the motors get 0 power and BRAKE. */
+    private static double stick(double v) {
+        return Math.abs(v) < 0.05 ? 0.0 : v;
     }
 }

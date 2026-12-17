@@ -63,6 +63,12 @@ public class Eplus6 extends LinearOpMode {
         rightFrontDrive.setDirection(DcMotor.Direction.FORWARD);
         rightBackDrive.setDirection(DcMotor.Direction.FORWARD);
 
+        // BRAKE: the robot stops when the sticks are released instead of sliding
+        leftFrontDrive.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        rightFrontDrive.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        leftBackDrive.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        rightBackDrive.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+
         intake.setDirection(DcMotor.Direction.REVERSE);
         shooter.setDirection(DcMotor.Direction.REVERSE);
         shooter.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);  // encoder still reads; we do the velocity control
@@ -80,9 +86,9 @@ public class Eplus6 extends LinearOpMode {
         while (opModeIsActive()) {
             loopCounter++;
 
-            double drive = -gamepad1.left_stick_y;
-            double strafe = gamepad1.left_stick_x;
-            double turn = gamepad1.right_stick_x;
+            double drive = stick(-gamepad1.left_stick_y);
+            double strafe = stick(gamepad1.left_stick_x);
+            double turn = stick(gamepad1.right_stick_x);
 
             double lfPower = drive + strafe + turn;
             double rfPower = drive - strafe - turn;
@@ -197,5 +203,10 @@ public class Eplus6 extends LinearOpMode {
                 telemetry.update();
             }
         }
+    }
+
+    /** Sticks rarely rest at exactly 0; treat small readings as 0 so the motors get 0 power and BRAKE. */
+    private static double stick(double v) {
+        return Math.abs(v) < 0.05 ? 0.0 : v;
     }
 }
