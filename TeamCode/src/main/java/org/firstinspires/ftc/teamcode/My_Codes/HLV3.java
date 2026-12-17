@@ -2,6 +2,7 @@ package org.firstinspires.ftc.teamcode.My_Codes;
 
 import com.qualcomm.hardware.dfrobot.HuskyLens;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.Servo;
@@ -11,6 +12,7 @@ import com.qualcomm.robotcore.util.Range;
 import java.util.Locale;
 
 @TeleOp(name = "Husky Lens V3", group = "Linear OpMode")
+@Disabled  // old version, hidden from the Driver Station; use TeleOpCode for matches
 @SuppressWarnings({"FieldCanBeLocal", "unused"})
 public class HLV3 extends LinearOpMode {
 

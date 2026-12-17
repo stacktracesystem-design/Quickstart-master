@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.My_Codes;
 
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
@@ -9,6 +10,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
 
 @TeleOp(name = "Everything+V6", group = "Linear OpMode")
+@Disabled  // old version, hidden from the Driver Station; use TeleOpCode for matches
 @SuppressWarnings({"unused", "FieldCanBeLocal"})
 public class Eplus6 extends LinearOpMode {
 

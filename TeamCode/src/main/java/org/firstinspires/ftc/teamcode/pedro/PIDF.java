@@ -1,11 +1,13 @@
 package org.firstinspires.ftc.teamcode.pedro;
 
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.PIDFCoefficients;
 
 @TeleOp(name = "PIDF Tuning", group = "Linear OpMode")
+@Disabled  // hidden: needs a motor named "motor", and the reversed shooter encoder breaks the built-in PID. Tune P live in TeleOpCode instead.
 @SuppressWarnings({"unused", "FieldCanBeLocal"})
 public class PIDF extends LinearOpMode {
 

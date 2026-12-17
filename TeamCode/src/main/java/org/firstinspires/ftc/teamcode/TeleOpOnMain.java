@@ -55,7 +55,7 @@ public class TeleOpOnMain extends LinearOpMode {
     // Tune P live with D-pad right/left (telemetry shows it), then paste the number here. F is set here only.
     private static final double SHOOTER_P = 76.545;          // TUNE: starts equal to the old 0.001 power per tps
     private static final double SHOOTER_F = 12.6;            // TUNE: 32767 / 2560 (measured max tps)
-    private static final boolean SHOOTER_LIVE_TUNING = true; // set false for matches so the D-pad can't change it
+    private static final boolean SHOOTER_LIVE_TUNING = false; // match setting: D-pad left/right can't change P. Set true to tune.
     private static final double[] TUNING_STEPS = {10.0, 1.0, 0.1, 0.01, 0.001};
 
     private static final double SERVO_CENTER = 0.5;
