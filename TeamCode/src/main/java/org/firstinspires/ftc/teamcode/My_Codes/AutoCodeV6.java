@@ -52,6 +52,7 @@ public class AutoCodeV6 extends LinearOpMode {
         windmillServo  = hardwareMap.get(Servo.class, "servo_3");
 
         huskyLens = hardwareMap.get(HuskyLens.class, "huskyLens");
+        huskyLens.selectAlgorithm(HuskyLens.Algorithm.COLOR_RECOGNITION);  // same as HLV3
 
         // 2. Motor Directions (Exact match to Eplus5)
         leftFrontDrive.setDirection(DcMotor.Direction.REVERSE);

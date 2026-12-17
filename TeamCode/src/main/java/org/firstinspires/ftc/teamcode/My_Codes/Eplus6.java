@@ -15,13 +15,21 @@ public class Eplus6 extends LinearOpMode {
     private final ElapsedTime runtime = new ElapsedTime();
 
     private boolean wasTriggerPressed = false;
+    private boolean hasShot = false;  // no active brake until the shooter has actually run
 
     private static final double SPEED_SCALE = 1.0;
 
     private double targetRpm = 1400.0;
     private static final double RPM_STEP = 25.0;
     private static final double MIN_RPM = 1000.0;
-    private static final double MAX_RPM = 6000.0;
+    private static final double MAX_RPM = 2500.0;  // ticks/s; the shooter tops out around 2560
+
+    // Same shooter controller as TeleOpCode (TeleOpOnMain). The shooter encoder counts opposite to motor
+    // power, so the hub's built-in setVelocity() just runs full power. Flip the reading and run our own:
+    //   power = (F * target + P * (target - measured)) / 32767
+    private static final double SHOOTER_P = 76.545;
+    private static final double SHOOTER_F = 12.6;
+    private static final double SHOOTER_ENCODER_SIGN = -1.0;
 
     private boolean lastDpadLeft = false;
     private boolean lastDpadRight = false;
@@ -55,6 +63,7 @@ public class Eplus6 extends LinearOpMode {
 
         intake.setDirection(DcMotor.Direction.REVERSE);
         shooter.setDirection(DcMotor.Direction.REVERSE);
+        shooter.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);  // encoder still reads; we do the velocity control
 
         telemetry.addData("Status", "Initialized");
         telemetry.addData("Status", "Ready to start");
@@ -113,19 +122,21 @@ public class Eplus6 extends LinearOpMode {
             double intakePower = -gamepad1.left_trigger;
             intakePower = Range.clip(intakePower, -1.0, 1.0);
 
-            double rpmScale = targetRpm / MAX_RPM;
             double boostDuration = 0.21;
 
             if (gamepad1.right_trigger > 0.0) {
                 if (!wasTriggerPressed) {
                     boostTimer.reset();
                     wasTriggerPressed = true;
+                    hasShot = true;
                 }
 
                 if (boostTimer.seconds() < boostDuration) {
-                    shooter.setPower(rpmScale);
+                    shooter.setPower(1.0);  // full-power kick, same as TeleOpCode
                 } else {
-                    shooter.setVelocity(targetRpm);
+                    double measured = SHOOTER_ENCODER_SIGN * shooter.getVelocity();
+                    double power = (SHOOTER_F * targetRpm + SHOOTER_P * (targetRpm - measured)) / 32767.0;
+                    shooter.setPower(Range.clip(power, 0.0, 1.0));
                 }
             } else {
                 if (wasTriggerPressed) {
@@ -133,7 +144,7 @@ public class Eplus6 extends LinearOpMode {
                     wasTriggerPressed = false;
                 }
 
-                if (brakeTimer.seconds() < 0.20) {
+                if (hasShot && brakeTimer.seconds() < 0.20) {
                     shooter.setPower(-1.0);
                 } else {
                     shooter.setPower(0.0);
@@ -171,8 +182,8 @@ public class Eplus6 extends LinearOpMode {
 
             if (loopCounter % 10 == 0) {
                 telemetry.addData("Run Time", "%.2f s", runtime.seconds());
-                telemetry.addData("Set RPM", "%.0f RPM", targetRpm);
-                telemetry.addData("Shooter Velocity", "%.1f ticks/s", shooter.getVelocity());
+                telemetry.addData("Shooter target (D-pad L/R)", "%.0f ticks/s", targetRpm);
+                telemetry.addData("Shooter Velocity", "%.1f ticks/s", SHOOTER_ENCODER_SIGN * shooter.getVelocity());
                 telemetry.addData("Windmill servo", "%.2f", lastWServo);
                 telemetry.addData("Left servo", "%.2f", lastLServo);
                 telemetry.addData("Right servo", "%.2f", lastRServo);

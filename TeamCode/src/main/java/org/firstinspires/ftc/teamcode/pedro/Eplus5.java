@@ -133,7 +133,7 @@ public class Eplus5 extends LinearOpMode {
 
             double targetWServo = 0.0;
             if (gamepad1.right_trigger > 0.5) {
-                targetWServo = -1.0;
+                targetWServo = 0.0;   // servo range is 0..1 (-1.0 was clipped to 0.0 anyway)
             } else {
                 targetWServo = 0.5;
             }
