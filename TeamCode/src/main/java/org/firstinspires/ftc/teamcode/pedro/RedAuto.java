@@ -33,7 +33,7 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
  *  - windmill feeds the same direction as TeleOp (position 0.0)
  *  - shooter reversed, same as TeleOp
  */
-@Autonomous(name = "Auto Red - Flower", group = "Autonomous")
+@Autonomous(name = "Red Auto - Flower", group = "Autonomous")
 @SuppressWarnings({"unused", "FieldCanBeLocal"})
 public class RedAuto extends LinearOpMode {
 

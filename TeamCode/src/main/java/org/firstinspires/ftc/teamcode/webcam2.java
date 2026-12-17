@@ -15,7 +15,7 @@ import org.firstinspires.ftc.vision.apriltag.AprilTagGameDatabase;
 
 @TeleOp(name = "webcam", group = "Test")
 @SuppressWarnings({"unused", "FieldCanBeLocal"})
-public class webcam extends LinearOpMode {
+public class webcam2 extends LinearOpMode {
 
     // Motors
     private DcMotor leftfront;

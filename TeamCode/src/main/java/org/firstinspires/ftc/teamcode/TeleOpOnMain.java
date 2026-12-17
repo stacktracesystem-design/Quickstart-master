@@ -30,7 +30,7 @@ import java.util.List;
  *   Left bumper      - left servo 0.0 / right servo 1.0
  */
 @TeleOp(name = "TeleOpCode", group = "Linear Opmode")
-public class TeleOpV6 extends LinearOpMode {
+public class TeleOpOnMain extends LinearOpMode {
 
     // ---- Tuning constants ----
     private static final double SPEED_SCALE = 1.0;
