@@ -1,6 +1,7 @@
 package org.firstinspires.ftc.teamcode.My_Codes;
 
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
@@ -9,6 +10,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
 
 @TeleOp(name = "Everything+V6 Complied", group = "Linear OpMode")
+@Disabled  // old version, hidden from the Driver Station; use TeleOpCode for matches
 @SuppressWarnings({"unused", "FieldCanBeLocal"})
 public class Eplus6complied extends LinearOpMode {
 
@@ -84,9 +86,9 @@ public class Eplus6complied extends LinearOpMode {
             loopCounter++;
 
             // Drivetrain Input Calculations
-            double drive = -gamepad1.left_stick_y;
-            double strafe = gamepad1.left_stick_x;
-            double turn = gamepad1.right_stick_x;
+            double drive = stick(-gamepad1.left_stick_y);
+            double strafe = stick(gamepad1.left_stick_x);
+            double turn = stick(gamepad1.right_stick_x);
 
             double lfPower = (drive + strafe + turn) * SPEED_SCALE;
             double rfPower = (drive - strafe - turn) * SPEED_SCALE;
@@ -198,5 +200,10 @@ public class Eplus6complied extends LinearOpMode {
                 telemetry.update();
             }
         }
+    }
+
+    /** Sticks rarely rest at exactly 0; treat small readings as 0 so the motors get 0 power and BRAKE. */
+    private static double stick(double v) {
+        return Math.abs(v) < 0.05 ? 0.0 : v;
     }
 }
