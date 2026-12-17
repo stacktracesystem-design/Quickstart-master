@@ -27,7 +27,7 @@ public class FlowerPoseRecorder extends LinearOpMode {
 
     private final PoseFactory poseFactory = PoseFactory.degrees();
     // Same start poses as the autos. Keep in sync with BlueAuto.start / RedAuto.start.
-    private final Pose blueStart = poseFactory.of(108, 136, 270);
+    private final Pose blueStart = poseFactory.of(105.5, 133.5, 270);
     private final Pose redStart = poseFactory.of(36, 8, 90);
 
     private Follower follower;

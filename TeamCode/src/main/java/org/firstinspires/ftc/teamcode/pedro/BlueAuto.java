@@ -25,8 +25,10 @@ import com.qualcomm.robotcore.util.Range;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 
 /**
- * BLUE alliance. Start on the rear wall at (108, 136), facing 270 degrees.
- * Same routine as RedAuto, rotated 180 degrees about the field centre.
+ * BLUE alliance. Start on the rear wall at (105.5, 133.5), facing 270 degrees.
+ * Same routine as RedAuto, rotated 180 degrees about the field centre. The real field is 141.5 in.
+ * wall to wall (Pedro visualizer), so the centre is (70.75, 70.75): x -> 141.5 - x, y -> 141.5 - y.
+ * FLOWER poses come straight from the visualizer's FLOWER outlines, intake touching the tip.
  *
  * Fixes vs. previous version:
  *  - windmill (servo_3) is a Servo, same as TeleOp (dual-mode servo in continuous mode)
@@ -93,15 +95,15 @@ public class BlueAuto extends LinearOpMode {
     private double lastWindmill = -1;
 
     // ---- Poses (x, y, heading in degrees) ----
-    private final Pose start = poseFactory.of(108, 136, 270);               // back bumper on the wall
-    private final Pose firstLaunch = poseFactory.of(86, 124, 90);           // TUNE: shooter (back) facing the rear CELL
-    private final Pose wallFlower = poseFactory.of(124, 96, 0);             // facing the alliance-wall FLOWER
-    private final Pose wallIntake = poseFactory.of(131, 96, 0);             // 7 in. closer
-    private final Pose secondLaunchControl = poseFactory.of(126, 44, 180);  // bends the path around the HIVE
-    private final Pose secondLaunch = poseFactory.of(86, 22, 270);          // TUNE: shooter (back) facing the audience-side CELL
-    private final Pose secondFlower = poseFactory.of(97.5, 20, 270);        // facing the audience-wall FLOWER
-    private final Pose secondIntake = poseFactory.of(97.5, 13, 270);        // 7 in. closer
-    private final Pose park = poseFactory.of(130, 36, 270);                 // partly inside the LOADING ZONE
+    private final Pose start = poseFactory.of(105.5, 133.5, 270);           // back bumper on the wall
+    private final Pose firstLaunch = poseFactory.of(83.5, 121.5, 90);       // TUNE: shooter (back) facing the rear CELL
+    private final Pose wallFlower = poseFactory.of(122.7, 94.75, 0);         // facing the alliance-wall FLOWER (visualizer: centre y 94.75, tip x 137.7)
+    private final Pose wallIntake = poseFactory.of(129.7, 94.75, 0);         // 7 in. closer: intake touching the FLOWER tip
+    private final Pose secondLaunchControl = poseFactory.of(123.5, 41.5, 180); // bends the path around the HIVE
+    private final Pose secondLaunch = poseFactory.of(83.5, 19.5, 270);      // TUNE: shooter (back) facing the audience-side CELL
+    private final Pose secondFlower = poseFactory.of(94.5, 18.8, 270);      // facing the audience-wall FLOWER (visualizer: centre x 94.5, tip y 3.8)
+    private final Pose secondIntake = poseFactory.of(94.5, 11.8, 270);      // 7 in. closer: intake touching the FLOWER tip
+    private final Pose park = poseFactory.of(127.5, 33.5, 270);             // partly inside the LOADING ZONE
 
     // ---- Paths ----
     // The shooter is on the BACK, the intake on the FRONT. Headings are where the FRONT (intake) points,

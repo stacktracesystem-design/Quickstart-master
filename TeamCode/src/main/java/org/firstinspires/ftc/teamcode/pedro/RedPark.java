@@ -15,10 +15,10 @@ import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 
 /**
- * RED park. BluePark rotated 180 degrees about the field centre (x -> 144 - x, y -> 144 - y,
- * heading + 180), the same way BlueAuto / RedAuto mirror each other.
- * Starts on the rear wall at (83.8, 135.7) facing 270 degrees (intake into the field),
- * drives to the front launch spot, then parks at (14.5, 108.2), partly inside the LOADING ZONE.
+ * RED park. BluePark rotated 180 degrees about the field centre (x -> 141.5 - x, y -> 141.5 - y,
+ * heading + 180; the real field is 141.5 in. wall to wall, per the Pedro visualizer), the same way BlueAuto / RedAuto mirror each other.
+ * Starts on the rear wall at (81.3, 133.2) facing 270 degrees (intake into the field),
+ * drives to the front launch spot, then parks at (12.0, 105.7), partly inside the LOADING ZONE.
  * Drive only: no shooter, intake or arms.
  */
 @Autonomous(name = "Red Park", group = "Autonomous")
@@ -29,11 +29,11 @@ public class RedPark extends LinearOpMode {
     private final PoseFactory poseFactory = PoseFactory.degrees();
 
     // ---- Poses (x, y, heading in degrees) ----
-    private final Pose start = poseFactory.of(83.7917, 135.7423, 270);
-    private final Pose toFrontLaunch = poseFactory.of(47.7152, 111.2593, 90);   // shooter (back) toward the field
-    private final Pose point2Start = poseFactory.of(47.7152, 111.2593, 180);
-    private final Pose point2 = poseFactory.of(14.0317, 135.1747, 270);
-    private final Pose point3 = poseFactory.of(14.5087, 108.1634, 271.0117);     // park
+    private final Pose start = poseFactory.of(81.2917, 133.2423, 270);
+    private final Pose toFrontLaunch = poseFactory.of(45.2152, 108.7593, 90);   // shooter (back) toward the field
+    private final Pose point2Start = poseFactory.of(45.2152, 108.7593, 180);
+    private final Pose point2 = poseFactory.of(11.5317, 132.6747, 270);
+    private final Pose point3 = poseFactory.of(12.0087, 105.6634, 271.0117);     // park
 
     // ---- Paths ----
     public Path toFrontLaunch() {

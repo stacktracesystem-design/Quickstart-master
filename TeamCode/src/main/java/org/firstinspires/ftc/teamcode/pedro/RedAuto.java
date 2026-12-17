@@ -95,12 +95,12 @@ public class RedAuto extends LinearOpMode {
     // ---- Poses (x, y, heading in degrees) ----
     private final Pose start = poseFactory.of(36, 8, 90);                  // back bumper on the wall
     private final Pose firstLaunch = poseFactory.of(58, 20, 270);           // TUNE: shooter (back) facing the audience-side CELL
-    private final Pose wallFlower = poseFactory.of(20, 48, 180);           // facing the alliance-wall FLOWER
-    private final Pose wallIntake = poseFactory.of(13, 48, 180);           // 7 in. closer
+    private final Pose wallFlower = poseFactory.of(18.8, 47, 180);         // facing the alliance-wall FLOWER (visualizer: centre y 47, tip x 3.8)
+    private final Pose wallIntake = poseFactory.of(11.8, 47, 180);         // 7 in. closer: intake touching the FLOWER tip (16 in. robot)
     private final Pose secondLaunchControl = poseFactory.of(18, 100, 0);    // bends the path around the HIVE
     private final Pose secondLaunch = poseFactory.of(58, 122, 90);           // TUNE: shooter (back) facing the rear CELL
-    private final Pose secondFlower = poseFactory.of(46.5, 124, 90);        // facing the top-wall FLOWER
-    private final Pose secondIntake = poseFactory.of(46.5, 131, 90);        // 7 in. closer
+    private final Pose secondFlower = poseFactory.of(46.75, 122.7, 90);      // facing the top-wall FLOWER (visualizer: centre x 46.75, tip y 137.7)
+    private final Pose secondIntake = poseFactory.of(46.75, 129.7, 90);      // 7 in. closer: intake touching the FLOWER tip
     private final Pose park = poseFactory.of(14, 108, 90);                  // partly inside the LOADING ZONE
 
     // ---- Paths ----
