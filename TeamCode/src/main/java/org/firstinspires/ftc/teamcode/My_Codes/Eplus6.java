@@ -17,7 +17,6 @@ public class Eplus6 extends LinearOpMode {
     private final ElapsedTime runtime = new ElapsedTime();
 
     private boolean wasTriggerPressed = false;
-    private boolean hasShot = false;  // no active brake until the shooter has actually run
 
     private static final double SPEED_SCALE = 1.0;
 
@@ -32,12 +31,15 @@ public class Eplus6 extends LinearOpMode {
     private static final double SHOOTER_P = 76.545;
     private static final double SHOOTER_F = 12.6;
     private static final double SHOOTER_ENCODER_SIGN = -1.0;
+    private static final double BOOST_DURATION = 0.0;
 
     private boolean lastDpadLeft = false;
     private boolean lastDpadRight = false;
 
     private double lastLF = 0, lastRF = 0, lastLB = 0, lastRB = 0;
     private double lastLServo = -1, lastRServo = -1, lastWServo = -1;
+    private double lastShooterPower = 0.0;
+    private double lastVelocityError = 0.0;
 
     private int loopCounter = 10;
 
@@ -80,7 +82,6 @@ public class Eplus6 extends LinearOpMode {
         waitForStart();
         runtime.reset();
 
-        final ElapsedTime brakeTimer = new ElapsedTime();
         final ElapsedTime boostTimer = new ElapsedTime();
 
         while (opModeIsActive()) {
@@ -116,7 +117,7 @@ public class Eplus6 extends LinearOpMode {
             if (lbPower != lastLB) { leftBackDrive.setPower(lbPower); lastLB = lbPower; }
             if (rbPower != lastRB) { rightBackDrive.setPower(rbPower); lastRB = rbPower; }
 
-            // D-Pad Left & Right: Adjust Target RPM Controller
+            // D-Pad Left & Right: Adjust Target Velocity (ticks/s)
             if (gamepad1.dpad_right && !lastDpadRight) {
                 targetRpm = Math.min(MAX_RPM, targetRpm + RPM_STEP);
             }
@@ -130,33 +131,31 @@ public class Eplus6 extends LinearOpMode {
             double intakePower = -gamepad1.left_trigger;
             intakePower = Range.clip(intakePower, -1.0, 1.0);
 
-            double boostDuration = 0.21;
+            double measured = SHOOTER_ENCODER_SIGN * shooter.getVelocity();
+            double shooterPower;
 
             if (gamepad1.right_trigger > 0.0) {
                 if (!wasTriggerPressed) {
                     boostTimer.reset();
                     wasTriggerPressed = true;
-                    hasShot = true;
                 }
 
-                if (boostTimer.seconds() < boostDuration) {
-                    shooter.setPower(1.0);  // full-power kick, same as TeleOpCode
+                if (BOOST_DURATION > 0.0 && boostTimer.seconds() < BOOST_DURATION) {
+                    shooterPower = 1.0;
                 } else {
-                    double measured = SHOOTER_ENCODER_SIGN * shooter.getVelocity();
-                    double power = (SHOOTER_F * targetRpm + SHOOTER_P * (targetRpm - measured)) / 32767.0;
-                    shooter.setPower(Range.clip(power, 0.0, 1.0));
+                    lastVelocityError = targetRpm - measured;
+                    double rawPower = (SHOOTER_F * targetRpm + SHOOTER_P * lastVelocityError) / 32767.0;
+                    shooterPower = Range.clip(rawPower, 0.0, 1.0);
                 }
             } else {
-                if (wasTriggerPressed) {
-                    brakeTimer.reset();
-                    wasTriggerPressed = false;
-                }
+                wasTriggerPressed = false;
+                lastVelocityError = targetRpm - measured;
+                shooterPower = 0.0;
+            }
 
-                if (hasShot && brakeTimer.seconds() < 0.20) {
-                    shooter.setPower(-1.0);
-                } else {
-                    shooter.setPower(0.0);
-                }
+            if (shooterPower != lastShooterPower) {
+                shooter.setPower(shooterPower);
+                lastShooterPower = shooterPower;
             }
             intake.setPower(intakePower);
 
@@ -191,7 +190,9 @@ public class Eplus6 extends LinearOpMode {
             if (loopCounter % 10 == 0) {
                 telemetry.addData("Run Time", "%.2f s", runtime.seconds());
                 telemetry.addData("Shooter target (D-pad L/R)", "%.0f ticks/s", targetRpm);
-                telemetry.addData("Shooter Velocity", "%.1f ticks/s", SHOOTER_ENCODER_SIGN * shooter.getVelocity());
+                telemetry.addData("Shooter Velocity", "%.1f ticks/s", measured);
+                telemetry.addData("Shooter Error", "%.1f ticks/s", lastVelocityError);
+                telemetry.addData("Shooter Power", "%.2f", lastShooterPower);
                 telemetry.addData("Windmill servo", "%.2f", lastWServo);
                 telemetry.addData("Left servo", "%.2f", lastLServo);
                 telemetry.addData("Right servo", "%.2f", lastRServo);
