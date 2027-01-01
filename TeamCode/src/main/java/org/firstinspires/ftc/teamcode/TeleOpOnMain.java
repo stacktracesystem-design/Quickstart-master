@@ -7,11 +7,13 @@ import com.pedropathing.api.Paths;
 import com.pedropathing.api.PoseFactory;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.math.Pose;
+import com.pedropathing.math.Velocity;
 import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.Gamepad;
 import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.Range;
@@ -22,12 +24,14 @@ import org.firstinspires.ftc.teamcode.pedro.PoseStorage;
 import java.util.List;
 
 /*
- * Controls (gamepad1, except where noted):
+ * Controls: gamepad 1 and gamepad 2 have the SAME controls, except gamepad 2's left trigger.
+ *   (Sticks: whichever gamepad is pushing drives; gamepad 1 wins if both are. Buttons: either one.
+ *    Right trigger: the harder-pressed one.)
  *   Left stick       - drive / strafe
  *   Right stick X    - turn
  *   B (press)        - toggle slow mode for lining up shots
- *   Left trigger     - intake
- *   GAMEPAD 2 left trigger - intake in reverse (spits balls out; overrides gamepad 1)
+ *   Left trigger     - GAMEPAD 1: intake
+ *                      GAMEPAD 2: intake in reverse (spits balls out; overrides gamepad 1)
  *   Right trigger    - shooter only (short full-power boost, then holds a velocity scaled by the trigger)
  *   A (hold)         - windmill (feeds POLLEN into the shooter), separate from the shooter
  *   X (hold)         - windmill reversed (backs POLLEN out)
@@ -36,8 +40,14 @@ import java.util.List;
  *   Left stick CLICK  - auto-drive to the REAR-side shooting spot (your alliance)
  *   Right stick CLICK - auto-drive to the AUDIENCE-side shooting spot (your alliance)
  *                       Holds the spot when it gets there. Push any stick past 30% to take back control.
+ *   Sticks released  - wheels BRAKE; once the robot has nearly stopped, Pedro holds that exact spot and
+ *                      heading (pushes back if bumped). Touch any stick to drive again. (Needs the Pinpoint.)
  * INIT only: X = BLUE, B = RED (the alliance is set automatically if an auto ran first),
  *            Y = robot is on its alliance's Flower-auto start spot (sets the position for practice)
+ *            No auto and no Y: the position starts at the alliance's auto start spot (never 0,0)
+ *
+ * "Red TeleOp" (RedTeleOp.java) and "Blue TeleOp" (BlueTeleOp.java) are this same TeleOp locked to one
+ * alliance (X/B do nothing in INIT). The stick-click shooting spots for each alliance live in those files.
  */
 @TeleOp(name = "TeleOpCode", group = "Linear Opmode")
 public class TeleOpOnMain extends LinearOpMode {
@@ -52,7 +62,7 @@ public class TeleOpOnMain extends LinearOpMode {
     private static final double SHOOTER_BOOST_POWER = 1.0;
     private static final double SHOOTER_BOOST_TIME = 0.21; // seconds of full power on press
     private static final double SHOOTER_MAX_HOLD_POWER = 0.5; // trigger past this = full target velocity
-    private static final double SHOOTER_TARGET_TPS = 1200; // TUNE: shooter speed, ticks/sec at full trigger (= autos)
+    private static final double SHOOTER_TARGET_TPS = 1450; // TUNE: shooter speed, ticks/sec at full trigger (autos still use 1200)
     // The shooter encoder counts opposite to motor power (reads about -2560 at full power), so the hub's
     // built-in velocity PID just runs full power. We flip the reading and run our own controller instead.
     private static final double SHOOTER_ENCODER_SIGN = -1.0; // set to +1 if the motor wires get fixed
@@ -71,18 +81,17 @@ public class TeleOpOnMain extends LinearOpMode {
     private static final int TELEMETRY_EVERY_N_LOOPS = 10;
 
     private static final PoseFactory DEG = PoseFactory.degrees();  // same as the autos
-    // ---- Auto-drive shooting spots (x, y in inches, heading in degrees; Pedro field coordinates) ----
-    // Red measured in the Pedro visualizer. Blue = Red rotated 180 degrees on the 141.5 in. field
-    // (x -> 141.5 - x, y -> 141.5 - y, heading + 180), same as the autos.
-    // Heading is where the FRONT (intake) points; the shooter is on the back.
-    private static final Pose RED_REAR_SHOOT      = DEG.of(60.75, 132.75, 90);  // by the box; front away from the HIVE
-    private static final Pose RED_AUDIENCE_SHOOT  = DEG.of(59.75, 8.75, 90);    // by the tape line; front toward the HIVE
-    private static final Pose BLUE_REAR_SHOOT     = DEG.of(81.75, 132.75, 270); // mirror of RED_AUDIENCE_SHOOT
-    private static final Pose BLUE_AUDIENCE_SHOOT = DEG.of(80.75, 8.75, 270);   // mirror of RED_REAR_SHOOT
+    // ---- Auto-drive shooting spots ----
+    // Set in RedTeleOp.java (RED: REAR_SHOOT / AUDIENCE_SHOOT) and BlueTeleOp.java (BLUE: same names).
     // Same start spots as RedAuto / BlueAuto (used by Y in INIT)
     private static final Pose RED_START  = DEG.of(36, 8, 90);
     private static final Pose BLUE_START = DEG.of(105.5, 133.5, 270);
     private static final double AUTO_DRIVE_CANCEL = 0.3; // stick push that takes back control (clicks nudge sticks a little)
+
+    // ---- Hold position when the sticks are released (stops drift / getting pushed) ----
+    private static final boolean HOLD_ON_RELEASE = true;          // false = plain BRAKE only
+    private static final double HOLD_SETTLE_SPEED = 3.0;           // in/s: lock the spot once slower than this...
+    private static final double HOLD_SETTLE_TURN = Math.toRadians(20); // ...and turning slower than this (rad/s)
 
     // ---- Hardware ----
     private DcMotor leftFrontDrive, rightFrontDrive, leftBackDrive, rightBackDrive;
@@ -90,16 +99,23 @@ public class TeleOpOnMain extends LinearOpMode {
     private DcMotorEx shooter;
     private Servo leftServo, rightServo, windmillServo;
     private List<LynxModule> hubs;
-    // Pedro follower: reads the Pinpoint for live coordinates, and drives ONLY during auto-drive.
-    // (follower.update() sends 0 power when idle, so it is only called while auto-driving.)
+    // Pedro follower: reads the Pinpoint for live coordinates, and drives ONLY during auto-drive or the
+    // release-hold. (follower.update() sends 0 power when idle, so it is only called during those.)
     private Follower follower;
     private PoseStorage.Alliance alliance = PoseStorage.alliance;  // from the last auto, if one ran
     private String poseSource = "Pinpoint only (press Y on the start spot, or run an auto first)";
+
+    /** RedTeleOp / BlueTeleOp lock the alliance here. null (TeleOpCode) = pick with X / B in INIT. */
+    protected PoseStorage.Alliance fixedAlliance() {
+        return null;
+    }
 
     private enum AutoSpot { NONE, REAR, AUDIENCE }
     private AutoSpot autoSpot = AutoSpot.NONE;
     private Pose autoTarget;
     private boolean lastLeftClick = false, lastRightClick = false;
+    private boolean releaseHold = false;   // Pedro is holding the spot where the driver let go
+    private boolean poseFresh = false;     // odometry already read this loop
 
     // ---- State ----
     private final ElapsedTime runtime = new ElapsedTime();
@@ -122,36 +138,61 @@ public class TeleOpOnMain extends LinearOpMode {
     @Override
     public void runOpMode() {
         initHardware();
+        PoseStorage.Alliance fixed = fixedAlliance();
+        if (fixed != null) alliance = fixed;
 
+        // Coordinates are always Pedro field coordinates: from the last auto, set with Y, or (if neither)
+        // the alliance's auto start spot. Never the Pinpoint's own 0,0 from where the robot was switched on.
+        boolean poseSetByDriver = false;            // true once the auto pose or Y set it
+        PoseStorage.Alliance assumedStartFor = null; // alliance whose start spot was assumed
         if (follower != null && PoseStorage.lastPose != null) {
             follower.setPose(PoseStorage.lastPose);   // carry on from where the auto ended
             poseSource = "from the last auto";
+            poseSetByDriver = true;
         }
 
         // INIT: pick the alliance, optionally set the start position, and watch live coordinates
         while (opModeInInit()) {
-            if (gamepad1.x) alliance = PoseStorage.Alliance.BLUE;
-            if (gamepad1.b) alliance = PoseStorage.Alliance.RED;
-            if (gamepad1.y && follower != null && alliance != null) {
+            poseFresh = false;
+            if (fixed == null) {
+                if (gamepad1.x || gamepad2.x) alliance = PoseStorage.Alliance.BLUE;
+                if (gamepad1.b || gamepad2.b) alliance = PoseStorage.Alliance.RED;
+            }
+            if ((gamepad1.y || gamepad2.y) && follower != null && alliance != null) {
                 follower.setPose(alliance == PoseStorage.Alliance.RED ? RED_START : BLUE_START);
                 poseSource = "set with Y (robot on the " + alliance + " auto start spot)";
+                poseSetByDriver = true;
+            }
+            if (!poseSetByDriver && follower != null && alliance != null && alliance != assumedStartFor) {
+                follower.setPose(alliance == PoseStorage.Alliance.RED ? RED_START : BLUE_START);
+                poseSource = "ASSUMED " + alliance + " auto start spot (no auto ran; put the robot there, Y to re-set)";
+                assumedStartFor = alliance;
             }
             telemetry.addData("Status", "Ready to start");
-            telemetry.addData("Alliance", alliance == null ? "NOT SET: X = BLUE, B = RED" : alliance + "  (X = BLUE, B = RED)");
+            if (fixed != null) {
+                telemetry.addData("Alliance", fixed + " (locked by this TeleOp)");
+                if (PoseStorage.alliance != null && PoseStorage.alliance != fixed) {
+                    telemetry.addData("WARNING", "the last auto was " + PoseStorage.alliance + ": wrong TeleOp picked?");
+                }
+            } else {
+                telemetry.addData("Alliance", alliance == null ? "NOT SET: X = BLUE, B = RED" : alliance + "  (X = BLUE, B = RED)");
+            }
             telemetry.addData("Position source", poseSource);
             addPoseTelemetry();
             telemetry.update();
             sleep(50);
         }
-        wasBPressed = gamepad1.b;   // B picked the alliance in INIT: don't also toggle slow mode at START
+        wasBPressed = gamepad1.b || gamepad2.b;   // B picked the alliance in INIT: don't also toggle slow mode at START
         runtime.reset();
 
         while (opModeIsActive()) {
             loopCounter++;
             // One bulk read per hub per loop, done only if something reads the hub
             for (LynxModule hub : hubs) hub.clearBulkCache();
+            poseFresh = false;
 
-            if (!updateAutoDrive()) updateDrive();   // auto-drive owns the wheels while it runs
+            // Auto-drive owns the wheels while it runs; then the release-hold; otherwise the sticks
+            if (!updateAutoDrive() && !updateReleaseHold()) updateDrive();
             updateIntake();
             updateShooter();
             updateServos();
@@ -214,9 +255,10 @@ public class TeleOpOnMain extends LinearOpMode {
     }
 
     private void updateDrive() {
-        double drive = shapeStick(-gamepad1.left_stick_y);
-        double strafe = shapeStick(gamepad1.left_stick_x);
-        double turn = shapeStick(gamepad1.right_stick_x);
+        Gamepad g = sticksMoved(gamepad1, TRIGGER_DEADBAND) ? gamepad1 : gamepad2;  // gamepad 1 wins if both push
+        double drive = shapeStick(-g.left_stick_y);
+        double strafe = shapeStick(g.left_stick_x);
+        double turn = shapeStick(g.right_stick_x);
 
         double lf = drive + strafe + turn;
         double rf = drive - strafe - turn;
@@ -227,8 +269,9 @@ public class TeleOpOnMain extends LinearOpMode {
         double max = Math.max(1.0, Math.max(Math.max(Math.abs(lf), Math.abs(rf)),
                                             Math.max(Math.abs(lb), Math.abs(rb))));
         // B toggles slow mode on each press (not while held)
-        if (gamepad1.b && !wasBPressed) slowMode = !slowMode;
-        wasBPressed = gamepad1.b;
+        boolean b = gamepad1.b || gamepad2.b;
+        if (b && !wasBPressed) slowMode = !slowMode;
+        wasBPressed = b;
         double scale = (slowMode ? SLOW_MODE_SCALE : SPEED_SCALE) / max;
 
         lastLF = setIfChanged(leftFrontDrive, lf * scale, lastLF);
@@ -241,8 +284,8 @@ public class TeleOpOnMain extends LinearOpMode {
 
     /** Handles the stick clicks. Returns true while auto-drive is controlling the wheels. */
     private boolean updateAutoDrive() {
-        boolean leftClick = gamepad1.left_stick_button;
-        boolean rightClick = gamepad1.right_stick_button;
+        boolean leftClick = gamepad1.left_stick_button || gamepad2.left_stick_button;
+        boolean rightClick = gamepad1.right_stick_button || gamepad2.right_stick_button;
         if (follower != null && alliance != null) {
             if (leftClick && !lastLeftClick) startAutoDrive(AutoSpot.REAR);
             if (rightClick && !lastRightClick) startAutoDrive(AutoSpot.AUDIENCE);
@@ -253,25 +296,82 @@ public class TeleOpOnMain extends LinearOpMode {
         if (autoSpot == AutoSpot.NONE) return false;
 
         // Driver takes back control by pushing any stick (ignored while a stick is clicked in)
-        boolean sticksMoved = Math.abs(gamepad1.left_stick_x) > AUTO_DRIVE_CANCEL
-                || Math.abs(gamepad1.left_stick_y) > AUTO_DRIVE_CANCEL
-                || Math.abs(gamepad1.right_stick_x) > AUTO_DRIVE_CANCEL;
+        boolean sticksMoved = sticksMoved(gamepad1, AUTO_DRIVE_CANCEL) || sticksMoved(gamepad2, AUTO_DRIVE_CANCEL);
         if (sticksMoved && !leftClick && !rightClick) {
             cancelAutoDrive();
             return false;
         }
 
         follower.update();
+        poseFresh = true;
         if (!follower.following() && !follower.holding()) follower.hold(autoTarget);  // arrived: stay on the spot
         return true;
+    }
+
+    /**
+     * Sticks released: the wheels BRAKE (updateDrive sends 0) until the robot has nearly stopped, then Pedro
+     * holds that pose so it can't drift or be pushed. Returns true while Pedro is holding the wheels.
+     */
+    private boolean updateReleaseHold() {
+        if (!HOLD_ON_RELEASE || follower == null) return false;
+
+        boolean sticks = sticksMoved(gamepad1, TRIGGER_DEADBAND) || sticksMoved(gamepad2, TRIGGER_DEADBAND);
+        if (sticks) {
+            if (releaseHold) endReleaseHold();   // driver is back in control
+            return false;
+        }
+
+        if (!releaseHold) {
+            // Wait until BRAKE has slowed the robot, so the hold doesn't yank it back to where the stick let go
+            readPose();
+            Velocity v = follower.velocity();
+            if (v.linSpeed() > HOLD_SETTLE_SPEED || Math.abs(v.omega) > HOLD_SETTLE_TURN) return false;
+            follower.hold(follower.pose());
+            releaseHold = true;
+        }
+        follower.update();
+        poseFresh = true;
+        return true;
+    }
+
+    private void endReleaseHold() {
+        follower.stop();
+        releaseHold = false;
+        handBackWheels();
+    }
+
+    /** Pedro stops driving: make sure the wheels BRAKE and the manual drive resends every power. */
+    private void handBackWheels() {
+        // Pedro's drivetrain can leave the motors in FLOAT; put BRAKE back so releasing the sticks stops the robot
+        for (DcMotor m : new DcMotor[]{leftFrontDrive, rightFrontDrive, leftBackDrive, rightBackDrive}) {
+            m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        }
+        // The power cache doesn't know Pedro changed the wheel powers
+        lastLF = lastRF = lastLB = lastRB = Double.NaN;
+    }
+
+    /** Reads the Pinpoint at most once per loop. */
+    private void readPose() {
+        if (!poseFresh) {
+            follower.localizer.update();
+            poseFresh = true;
+        }
+    }
+
+    /** True if any driving stick on this gamepad is pushed past the threshold. */
+    private static boolean sticksMoved(Gamepad g, double threshold) {
+        return Math.abs(g.left_stick_x) > threshold
+                || Math.abs(g.left_stick_y) > threshold
+                || Math.abs(g.right_stick_x) > threshold;
     }
 
     private void startAutoDrive(AutoSpot spot) {
         boolean red = alliance == PoseStorage.Alliance.RED;
         autoTarget = spot == AutoSpot.REAR
-                ? (red ? RED_REAR_SHOOT : BLUE_REAR_SHOOT)
-                : (red ? RED_AUDIENCE_SHOOT : BLUE_AUDIENCE_SHOOT);
-        follower.localizer.update();
+                ? (red ? RedTeleOp.REAR_SHOOT : BlueTeleOp.REAR_SHOOT)
+                : (red ? RedTeleOp.AUDIENCE_SHOOT : BlueTeleOp.AUDIENCE_SHOOT);
+        releaseHold = false;   // the auto-drive takes over from any release-hold
+        readPose();
         Pose from = follower.pose();
         if (from.distance(autoTarget) < 1.0) {
             follower.hold(autoTarget);   // already there: just square up
@@ -284,8 +384,7 @@ public class TeleOpOnMain extends LinearOpMode {
     private void cancelAutoDrive() {
         follower.stop();
         autoSpot = AutoSpot.NONE;
-        // Make the manual drive resend every wheel power (the cache doesn't know Pedro changed them)
-        lastLF = lastRF = lastLB = lastRB = Double.NaN;
+        handBackWheels();
     }
 
     private void updateIntake() {
@@ -301,7 +400,7 @@ public class TeleOpOnMain extends LinearOpMode {
     }
 
     private void updateShooter() {
-        double trigger = gamepad1.right_trigger;
+        double trigger = Math.max(gamepad1.right_trigger, gamepad2.right_trigger);
 
         if (trigger > TRIGGER_DEADBAND) {
             if (!wasShooterPressed) {
@@ -345,10 +444,10 @@ public class TeleOpOnMain extends LinearOpMode {
 
     private void updateServos() {
         double targetL, targetR;
-        if (gamepad1.right_bumper) {
+        if (gamepad1.right_bumper || gamepad2.right_bumper) {
             targetL = 1.0;
             targetR = 0.0;
-        } else if (gamepad1.left_bumper) {
+        } else if (gamepad1.left_bumper || gamepad2.left_bumper) {
             targetL = 0.0;
             targetR = 1.0;
         } else {
@@ -357,8 +456,8 @@ public class TeleOpOnMain extends LinearOpMode {
         }
 
         // Windmill is its own control: hold A to feed (independent of the shooter)
-        double targetW = gamepad1.a ? WINDMILL_ACTIVE          // A: feed
-                : gamepad1.x ? WINDMILL_REVERSE             // X: run backwards
+        double targetW = (gamepad1.a || gamepad2.a) ? WINDMILL_ACTIVE          // A: feed
+                : (gamepad1.x || gamepad2.x) ? WINDMILL_REVERSE             // X: run backwards
                 : WINDMILL_REST;
 
         lastLServo = setIfChanged(leftServo, targetL, lastLServo);
@@ -374,6 +473,10 @@ public class TeleOpOnMain extends LinearOpMode {
                 ? (alliance == null || follower == null ? "OFF (no alliance / odometry)" : "ready: L-click rear, R-click audience")
                 : String.format("%s spot %s (push a stick to cancel)", autoSpot,
                         follower.following() ? "driving" : "holding"));
+        if (HOLD_ON_RELEASE) {
+            telemetry.addData("Release hold", follower == null ? "OFF (no odometry): BRAKE only"
+                    : releaseHold ? "HOLDING spot (touch a stick to drive)" : "ready");
+        }
         telemetry.addData("Drive LF/RF", "%.2f / %.2f", lastLF, lastRF);
         telemetry.addData("Drive LB/RB", "%.2f / %.2f", lastLB, lastRB);
         telemetry.addData("Slow mode", slowMode ? "ON (B to turn off)" : "off");
@@ -390,18 +493,17 @@ public class TeleOpOnMain extends LinearOpMode {
         telemetry.update();
     }
 
-    /** Live x / y (inches) and heading (degrees, 0-360), same field coordinates as the Pedro autos. */
+    /** Live Pedro pose: x / y (field inches) and heading (degrees), same coordinates as the Pedro autos and visualizer. */
     @SuppressLint("DefaultLocale")
     private void addPoseTelemetry() {
         if (follower == null) {
             telemetry.addData("Position", "odometry not found (check \"pinpoint\" in the config)");
             return;
         }
-        if (autoSpot == AutoSpot.NONE) follower.localizer.update();   // during auto-drive follower.update() already reads it
+        readPose();   // skipped if auto-drive / release-hold already read it this loop
         Pose p = follower.pose();
-        double h = Math.toDegrees(p.heading()) % 360;
-        if (h < 0) h += 360;
-        telemetry.addData("Position", "x %.1f  y %.1f  h %.1f°", p.x(), p.y(), h);
+        // Exactly Pedro's pose (field inches), heading only converted from radians to degrees like DEG.of()
+        telemetry.addData("Position (Pedro)", "x %.2f  y %.2f  h %.1f°", p.x(), p.y(), Math.toDegrees(p.heading()));
     }
 
     private void stopAll() {
